@@ -598,7 +598,9 @@ def verifyNoJavaStreams = tasks.register('verifyNoJavaStreams') {
 }
 
 tasks.named('check').configure { dependsOn(verifyNoJavaStreams) }
-tasks.withType(Test).configureEach { dependsOn(verifyNoJavaStreams) }
+tasks.withType(Test).configureEach {
+    if (name != 'fluidRegressionTest') dependsOn(verifyNoJavaStreams)
+}
 
 tasks.withType(JavaCompile).configureEach {
     options.encoding = 'UTF-8'
@@ -609,3 +611,44 @@ tasks.withType(JavaCompile).configureEach {
 apply from: 'gradle/scripts/publishing.gradle'
 apply from: 'gradle/scripts/extra.gradle'
 
+
+// A bounded production-slice suite. The full test/check tasks still compile and
+// validate every legacy optional-module test; this suite has its own source check.
+sourceSets {
+    fluidRegression {
+        java.srcDir 'src/test/java'
+        java.include 'appeng/fluids/util/AEFluidInventoryTest.java'
+        java.include 'github/formlessdragon/appcompat/bridge/ae/LegacyFluidSlotsMessageTest.java'
+        compileClasspath += sourceSets.main.output + sourceSets.main.compileClasspath + configurations.testCompileClasspath
+        runtimeClasspath += output + sourceSets.main.output + sourceSets.main.compileClasspath + configurations.testRuntimeClasspath
+    }
+}
+def verifyFluidRegressionSources = tasks.register('verifyFluidRegressionSources') {
+    dependsOn(generateTagsSource)
+    def sources = sourceSets.main.allJava + sourceSets.fluidRegression.allJava
+    inputs.files(sources)
+    doLast {
+        def forbidden = ~/java\.util\.stream\b|\.\s*(?:stream|intStream|longStream|doubleStream)\s*\(|::\s*(?:stream|intStream|longStream|doubleStream)\b|\b(?:Stream|IntStream|LongStream|DoubleStream)\s*\./
+        def violations = []
+        sources.each { source ->
+            int lineNumber = 0
+            source.eachLine('UTF-8') { line ->
+                lineNumber++
+                if (line =~ forbidden) violations.add("${relativePath(source)}:${lineNumber}")
+            }
+        }
+        if (!violations.isEmpty()) throw new GradleException('Java Stream API is forbidden:\n' + violations.join('\n'))
+    }
+}
+tasks.register('fluidRegressionTest', Test) {
+    group = 'verification'
+    description = 'Runs real fluid inventory conservation and tagged long-amount packet tests against the production slice.'
+    dependsOn tasks.named('fluidRegressionClasses'), verifyFluidRegressionSources
+    testClassesDirs = sourceSets.fluidRegression.output.classesDirs
+    classpath = sourceSets.fluidRegression.runtimeClasspath
+    useJUnitPlatform()
+    javaLauncher.set(javaToolchains.launcherFor { languageVersion = JavaLanguageVersion.of(25) })
+    testLogging { exceptionFormat = 'full' }
+}
+
+tasks.named('compileFluidRegressionJava').configure { dependsOn(syncDevResourcesToClasses, syncDevClassesToResources) }
