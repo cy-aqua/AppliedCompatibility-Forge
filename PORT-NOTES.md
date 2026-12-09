@@ -76,3 +76,30 @@ Remaining port work (blocked this round):
    `srg2mcp` mapping-prep plumbing, and point the AT/mixin wiring at MixinBooter.
 3. Compile iteratively: the pruned tree still contains 314 java files; expect API deltas where the
    Cleanroom AE2 API differs from the shadow jar's `appeng.api.*`.
+## S3-A offline plugin loading, what actually blocks it
+
+Applying unimined from cached jars works up to `apply plugin`; the plugin then loads its own
+dependency chain and each missing class aborts evaluation. Confirmed chain so far, each one a
+separate jar that is either absent from both caches or present without resolvable metadata:
+
+    io/github/oshai/kotlinlogging/KotlinLogging
+    com/github/javakeyring/PasswordAccessException
+    net/raphimc/minecraftauth/MinecraftAuth
+    net/lenni0451/commons/httpclient/exceptions/HttpRequestException
+
+The first three were satisfied from the caches by adding them to the buildscript classpath; the
+`net.lenni0451` family keeps growing, and neither `C:\Users\25102\.gradle` nor
+`D:\project\Applied-Rediscovered-Work\.gradle` holds the full set.
+
+Two ways out, in order of preference:
+
+1. **Switch this project to the NeoGradle `moddev` plugin** the way Supergiant-Forge does
+   (`gradle/scripts/*.gradle` + `enable { forgeVersion = '1.12.2-14.23.5.2860' }`). That plugin's
+   dependency tree is fully cached and builds offline today, which removes unimined from the
+   equation entirely.
+2. One online resolution (`gradlew --refresh-dependencies` without `--offline`) so Gradle caches
+   unimined's POM and its whole transitive set; afterwards the build is offline-capable again.
+
+Either way the remaining work after that is unchanged: forge DSL (already written), dropping
+`crl.dev.mixin` / `prepareGtceuDevMappings` (done), then iterating real compile errors against
+`appeng.api.*` from the relocated Supergiant shadow jar.
