@@ -10,6 +10,6 @@ public class AppCompatLateMixinLoader implements ILateMixinLoader {
 
     @Override
     public List<String> getMixinConfigs() {
-        return Collections.singletonList(AppCompatLoadingPlugin.MIXIN_CONFIG);
+        return Collections.singletonList(AppCompatLoadingPlugin.GTCEU_MIXIN_CONFIG);
     }
 }

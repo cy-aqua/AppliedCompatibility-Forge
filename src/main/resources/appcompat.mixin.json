@@ -6,8 +6,6 @@
   "plugin": "github.formlessdragon.appcompat.MixinConfigPlugin",
   "target": "@env(DEFAULT)",
   "mixins": [
-    "gtceu.MixinMetaTileEntityHolder",
-    "gtceu.MixinMods",
     "mc.MixinCraftingHelper",
     "mc.MixinGameRegistry"
   ],

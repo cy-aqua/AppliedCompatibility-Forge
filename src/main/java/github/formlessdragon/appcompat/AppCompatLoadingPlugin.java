@@ -16,6 +16,8 @@ import java.util.Map;
 public class AppCompatLoadingPlugin implements IFMLLoadingPlugin, IEarlyMixinLoader {
 
     static final String MIXIN_CONFIG = "appcompat.mixin.json";
+    /** GT classes are already loaded by the time the early pass runs, so those mixins go late. */
+    static final String GTCEU_MIXIN_CONFIG = "appcompat.gtceu.mixin.json";
 
     @Override
     public List<String> getMixinConfigs() {
