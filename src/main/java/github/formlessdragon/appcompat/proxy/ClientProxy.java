@@ -11,7 +11,6 @@ import net.minecraftforge.fml.relauncher.SideOnly;
 public class ClientProxy extends CommonProxy {
 
     public void preInit(FMLPreInitializationEvent event) {
-        initMekEngClient();
         super.preInit(event);
     }
 
@@ -26,12 +25,6 @@ public class ClientProxy extends CommonProxy {
     @Override
     public void receiveLegacyFluidSlots(github.formlessdragon.appcompat.bridge.ae.LegacyFluidSlotsMessage message) {
         github.formlessdragon.appcompat.client.LegacyFluidSlotsHandler.handle(message);
-    }
-
-    private void initMekEngClient() {
-        if (Loader.isModLoaded("mekeng") && Loader.isModLoaded("mekanism")) {
-            AppCompatMekEngClientInitHooks.init();
-        }
     }
 
 }

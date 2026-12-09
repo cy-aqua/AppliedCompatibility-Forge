@@ -122,10 +122,6 @@ public final class AppCompatMixinDecisions {
     }
 
     private static boolean isModLoaded(final String modid) {
-        try {
-            return CleanroomModDiscoverer.instance().isModPresent(modid);
-        } catch (Throwable e) {
-            return Loader.isModLoaded(modid);
-        }
+        return net.minecraftforge.fml.common.Loader.isModLoaded(modid);
     }
 }

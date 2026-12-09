@@ -60,7 +60,7 @@ version = propertyString('mod_version')
 group = propertyString('root_package')
 
 base {
-    archivesName = 'AppliedEnergistics2-Supergiant'
+archivesName = propertyString('mod_name')
 }
 
 java {

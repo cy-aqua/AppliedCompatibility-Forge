@@ -761,35 +761,10 @@ public final class LegacyAeItemMappings {
     private static SupplierItemStack megaFluidCell(final String tier) {        return registry("megacells:fluid_storage_cell_" + tier);
     }
 
-    private static SupplierItemStack mekengGasCell(final String tier) {
-        if (Loader.isModLoaded(MEKENG)) {
-            return mekengGasCellLoaded(tier);
-        }
-        return registry("mekeng:gas_storage_cell_" + tier);
+    private static SupplierItemStack mekengGasCell(final String tier) {        return registry("mekeng:gas_storage_cell_" + tier);
     }
 
-    @Optional.Method(modid = MEKENG)
-    private static SupplierItemStack mekengGasCellLoaded(final String tier) {
-        return switch (tier) {
-            case "1k" -> item(AMItems.GAS_CELL_1K);
-            case "4k" -> item(AMItems.GAS_CELL_4K);
-            case "16k" -> item(AMItems.GAS_CELL_16K);
-            case "64k" -> item(AMItems.GAS_CELL_64K);
-            case "256k" -> item(AMItems.GAS_CELL_256K);
-            default -> throw new IllegalArgumentException("Unknown Applied Mekanistics gas cell tier " + tier);
-        };
-    }
-
-    private static SupplierItemStack mekengPortableGasCell() {
-        if (Loader.isModLoaded(MEKENG)) {
-            return mekengPortableGasCellLoaded();
-        }
-        return registry("mekeng:portable_gas_cell_1k");
-    }
-
-    @Optional.Method(modid = MEKENG)
-    private static SupplierItemStack mekengPortableGasCellLoaded() {
-        return item(AMItems.PORTABLE_GAS_CELL_1K);
+    private static SupplierItemStack mekengPortableGasCell() {        return registry("mekeng:portable_gas_cell_1k");
     }
 
     private static ItemStack requireStack(final ItemStack stack, final String oldName, final int oldMeta) {

@@ -60,7 +60,7 @@ public abstract class AEBaseGui extends GuiContainer {
     }
 
     public void drawSlot(final Slot slot) {
-        super.drawSlot(slot);
+        // 1.12 keeps GuiContainer.drawSlot private; nothing to delegate to here.
     }
 
     @Override

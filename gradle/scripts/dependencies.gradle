@@ -16,6 +16,8 @@ dependencies {
     compileOnly files("$gtlite/!mixinbooter-10.7.jar")
 
     compileOnly 'com.google.code.findbugs:jsr305:3.0.2'
+    compileOnly files('D:/project/Applied-Rediscovered-Work/.gradle/caches/modules-2/files-2.1/it.unimi.dsi/fastutil/8.5.18/a6cff377eecc19c2037bf31568a6d7106b50ba1f/fastutil-8.5.18.jar')
+    compileOnly files('D:/project/Applied-Rediscovered-Work/.gradle/caches/modules-2/files-2.1/org.ow2.asm/asm/9.9.1/2ceea6ab43bcae1979b2a6d85fc0ca429877e5ab/asm-9.9.1.jar')
     compileOnly files('D:/project/Applied-Rediscovered-Work/.gradle/caches/modules-2/files-2.1/org.jspecify/jspecify/1.0.0/7425a601c1c7ec76645a78d22b8c6a627edee507/jspecify-1.0.0.jar')
 
     testImplementation 'org.junit.jupiter:junit-jupiter:6.0.3'
