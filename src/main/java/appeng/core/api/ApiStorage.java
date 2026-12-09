@@ -40,7 +40,6 @@ public class ApiStorage implements IStorageHelper {
     public ApiStorage() {
         this.registerStorageChannel(IItemStorageChannel.class, new ItemStorageChannel());
         this.registerStorageChannel(IFluidStorageChannel.class, new FluidStorageChannel());
-        this.registerStorageChannel(IGasStorageChannel.class, new GasStorageChannel());
     }
 
     @Override
@@ -162,48 +161,6 @@ public class ApiStorage implements IStorageHelper {
                 throw new IllegalArgumentException("NBT is required");
             }
             return AEFluidStack.fromNBT(nbt);
-        }
-    }
-
-    private static final class GasStorageChannel implements IGasStorageChannel {
-
-        @Override
-        public int transferFactor() {
-            return 1000;
-        }
-
-        @Override
-        public int getUnitsPerByte() {
-            return 8000;
-        }
-
-        @Override
-        public IItemList<IAEGasStack> createList() {
-            return new GenericStackList<>();
-        }
-
-        @Override
-        public IAEGasStack createStack(final Object input) {
-            if (input instanceof GasStack stack) {
-                return AEGasStack.of(stack);
-            }
-            return null;
-        }
-
-        @Override
-        public IAEGasStack readFromPacket(final ByteBuf input) {
-            if (input == null) {
-                throw new IllegalArgumentException("Packet buffer is required");
-            }
-            return AEGasStack.of(input);
-        }
-
-        @Override
-        public IAEGasStack createFromNBT(final NBTTagCompound nbt) {
-            if (nbt == null) {
-                throw new IllegalArgumentException("NBT is required");
-            }
-            return AEGasStack.of(nbt);
         }
     }
 

@@ -1,6 +1,5 @@
 package github.formlessdragon.appcompat;
 
-import org.jspecify.annotations.Nullable;
 
 import it.unimi.dsi.fastutil.objects.ObjectSets;
 import net.minecraftforge.fml.relauncher.IFMLLoadingPlugin;

@@ -720,35 +720,10 @@ public final class LegacyAeItemMappings {
         return (oldName, oldMeta) -> requireStack(definition.stack(), oldName, oldMeta);
     }
 
-    private static SupplierItemStack megaCraftingStorage(final String tier) {
-        if (Loader.isModLoaded(MEGACELLS)) {
-            return megaCraftingStorageLoaded(tier);
-        }
-        return registry("megacells:" + tier + "_crafting_storage");
+    private static SupplierItemStack megaCraftingStorage(final String tier) {        return registry("megacells:" + tier + "_crafting_storage");
     }
 
-    @Optional.Method(modid = MEGACELLS)
-    private static SupplierItemStack megaCraftingStorageLoaded(final String tier) {
-        return switch (tier) {
-            case "1m" -> block(MEGABlocks.CRAFTING_STORAGE_1M);
-            case "4m" -> block(MEGABlocks.CRAFTING_STORAGE_4M);
-            case "16m" -> block(MEGABlocks.CRAFTING_STORAGE_16M);
-            case "64m" -> block(MEGABlocks.CRAFTING_STORAGE_64M);
-            case "256m" -> block(MEGABlocks.CRAFTING_STORAGE_256M);
-            default -> throw new IllegalArgumentException("Unknown MEGACells crafting storage tier " + tier);
-        };
-    }
-
-    private static SupplierItemStack megaCraftingAccelerator() {
-        if (Loader.isModLoaded(MEGACELLS)) {
-            return megaCraftingAcceleratorLoaded();
-        }
-        return registry("megacells:mega_crafting_accelerator");
-    }
-
-    @Optional.Method(modid = MEGACELLS)
-    private static SupplierItemStack megaCraftingAcceleratorLoaded() {
-        return block(MEGABlocks.CRAFTING_ACCELERATOR);
+    private static SupplierItemStack megaCraftingAccelerator() {        return registry("megacells:mega_crafting_accelerator");
     }
 
     private static SupplierItemStack colored(final ColoredItemDefinition<?> definition, final AEColor color) {
@@ -777,61 +752,13 @@ public final class LegacyAeItemMappings {
         return registryOr(AEADDITIONS + id, fallback);
     }
 
-    private static SupplierItemStack megaComponent(final String tier) {
-        if (Loader.isModLoaded(MEGACELLS)) {
-            return megaComponentLoaded(tier);
-        }
-        return registry("megacells:cell_component_" + tier);
+    private static SupplierItemStack megaComponent(final String tier) {        return registry("megacells:cell_component_" + tier);
     }
 
-    @Optional.Method(modid = MEGACELLS)
-    private static SupplierItemStack megaComponentLoaded(final String tier) {
-        return switch (tier) {
-            case "1m" -> item(MEGAItems.CELL_COMPONENT_1M);
-            case "4m" -> item(MEGAItems.CELL_COMPONENT_4M);
-            case "16m" -> item(MEGAItems.CELL_COMPONENT_16M);
-            case "64m" -> item(MEGAItems.CELL_COMPONENT_64M);
-            case "256m" -> item(MEGAItems.CELL_COMPONENT_256M);
-            default -> throw new IllegalArgumentException("Unknown MEGACells component tier " + tier);
-        };
+    private static SupplierItemStack megaItemCell(final String tier) {        return registry("megacells:item_storage_cell_" + tier);
     }
 
-    private static SupplierItemStack megaItemCell(final String tier) {
-        if (Loader.isModLoaded(MEGACELLS)) {
-            return megaItemCellLoaded(tier);
-        }
-        return registry("megacells:item_storage_cell_" + tier);
-    }
-
-    @Optional.Method(modid = MEGACELLS)
-    private static SupplierItemStack megaItemCellLoaded(final String tier) {
-        return switch (tier) {
-            case "1m" -> item(MEGAItems.ITEM_CELL_1M);
-            case "4m" -> item(MEGAItems.ITEM_CELL_4M);
-            case "16m" -> item(MEGAItems.ITEM_CELL_16M);
-            case "64m" -> item(MEGAItems.ITEM_CELL_64M);
-            case "256m" -> item(MEGAItems.ITEM_CELL_256M);
-            default -> throw new IllegalArgumentException("Unknown MEGACells item cell tier " + tier);
-        };
-    }
-
-    private static SupplierItemStack megaFluidCell(final String tier) {
-        if (Loader.isModLoaded(MEGACELLS)) {
-            return megaFluidCellLoaded(tier);
-        }
-        return registry("megacells:fluid_storage_cell_" + tier);
-    }
-
-    @Optional.Method(modid = MEGACELLS)
-    private static SupplierItemStack megaFluidCellLoaded(final String tier) {
-        return switch (tier) {
-            case "1m" -> item(MEGAItems.FLUID_CELL_1M);
-            case "4m" -> item(MEGAItems.FLUID_CELL_4M);
-            case "16m" -> item(MEGAItems.FLUID_CELL_16M);
-            case "64m" -> item(MEGAItems.FLUID_CELL_64M);
-            case "256m" -> item(MEGAItems.FLUID_CELL_256M);
-            default -> throw new IllegalArgumentException("Unknown MEGACells fluid cell tier " + tier);
-        };
+    private static SupplierItemStack megaFluidCell(final String tier) {        return registry("megacells:fluid_storage_cell_" + tier);
     }
 
     private static SupplierItemStack mekengGasCell(final String tier) {

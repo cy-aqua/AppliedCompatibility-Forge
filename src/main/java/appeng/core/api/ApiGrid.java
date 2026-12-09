@@ -11,15 +11,7 @@ public class ApiGrid implements IGridHelper {
         if (gridBlock == null) {
             throw new IllegalArgumentException("Legacy AE grid block is required");
         }
-        if (gridBlock instanceof EnderIOGridBlockAccess access) {
-            return new EnderIOLegacyGridNode(gridBlock, access);
-        }
-        final Object machine = gridBlock.getMachine();
-        if (machine instanceof PackagedAutoNodeAccess access) {
-            final IGridNode node = new PackagedAutoLegacyGridNode(gridBlock, access);
-            access.appcompat$setLegacyNode(node);
-            return node;
-        }
-        throw new IllegalStateException("Legacy AE grid node creation is not registered for " + machine.getClass().getName());
+        throw new IllegalStateException("Legacy AE grid node creation is not registered for "
+            + gridBlock.getMachine().getClass().getName());
     }
 }
