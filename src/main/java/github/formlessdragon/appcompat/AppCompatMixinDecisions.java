@@ -1,6 +1,5 @@
 package github.formlessdragon.appcompat;
 
-import com.cleanroommc.discovery.CleanroomModDiscoverer;
 import net.minecraft.launchwrapper.Launch;
 import net.minecraftforge.fml.common.Loader;
 

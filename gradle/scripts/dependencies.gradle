@@ -16,6 +16,7 @@ dependencies {
     compileOnly files("$gtlite/!mixinbooter-10.7.jar")
 
     compileOnly 'com.google.code.findbugs:jsr305:3.0.2'
+    compileOnly files('D:/project/Applied-Rediscovered-Work/.gradle/caches/modules-2/files-2.1/org.jspecify/jspecify/1.0.0/7425a601c1c7ec76645a78d22b8c6a627edee507/jspecify-1.0.0.jar')
 
     testImplementation 'org.junit.jupiter:junit-jupiter:6.0.3'
     testRuntimeOnly 'org.junit.platform:junit-platform-launcher'

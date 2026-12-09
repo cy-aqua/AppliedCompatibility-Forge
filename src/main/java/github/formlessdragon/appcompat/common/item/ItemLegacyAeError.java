@@ -1,5 +1,7 @@
 package github.formlessdragon.appcompat.common.item;
 
+import org.jspecify.annotations.Nullable;
+
 import github.formlessdragon.appcompat.AppliedCompatibility;
 import net.minecraft.client.util.ITooltipFlag;
 import net.minecraft.creativetab.CreativeTabs;

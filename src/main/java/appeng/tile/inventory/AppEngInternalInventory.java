@@ -1,5 +1,7 @@
 package appeng.tile.inventory;
 
+import org.jspecify.annotations.NonNull;
+
 import appeng.util.inv.IAEAppEngInventory;
 import appeng.util.inv.InvOperation;
 import appeng.util.inv.filter.IAEItemFilter;
@@ -7,7 +9,6 @@ import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.nbt.NBTTagList;
 import net.minecraftforge.items.IItemHandlerModifiable;
-import org.jspecify.annotations.NonNull;
 
 import java.util.Arrays;
 

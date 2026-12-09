@@ -1,11 +1,12 @@
 package appeng.fluids.util;
 
+import org.jspecify.annotations.NonNull;
+
 import appeng.api.config.FuzzyMode;
 import appeng.api.storage.data.IAEFluidStack;
 import appeng.api.storage.data.IItemList;
 import it.unimi.dsi.fastutil.objects.Object2ObjectLinkedOpenHashMap;
 import it.unimi.dsi.fastutil.objects.ObjectArrayList;
-import org.jspecify.annotations.NonNull;
 
 import java.util.Collection;
 import java.util.Iterator;

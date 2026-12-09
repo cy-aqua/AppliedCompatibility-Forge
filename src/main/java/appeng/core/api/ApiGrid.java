@@ -3,10 +3,6 @@ package appeng.core.api;
 import appeng.api.networking.IGridBlock;
 import appeng.api.networking.IGridHelper;
 import appeng.api.networking.IGridNode;
-import github.formlessdragon.appcompat.bridge.enderioae.EnderIOGridBlockAccess;
-import github.formlessdragon.appcompat.bridge.enderioae.EnderIOLegacyGridNode;
-import github.formlessdragon.appcompat.bridge.packagedauto.PackagedAutoLegacyGridNode;
-import github.formlessdragon.appcompat.bridge.packagedauto.PackagedAutoNodeAccess;
 
 public class ApiGrid implements IGridHelper {
 

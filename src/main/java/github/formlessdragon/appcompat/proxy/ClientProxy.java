@@ -1,6 +1,5 @@
 package github.formlessdragon.appcompat.proxy;
 
-import github.formlessdragon.appcompat.bridge.mmce.mekeng.AppCompatMekEngClientInitHooks;
 import net.minecraftforge.fml.common.Loader;
 import net.minecraftforge.fml.common.event.FMLInitializationEvent;
 import net.minecraftforge.fml.common.event.FMLPostInitializationEvent;
