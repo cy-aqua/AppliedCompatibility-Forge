@@ -4,7 +4,7 @@ def local = 'D:/project/Applied-Rediscovered-Work'
 def gtlite = "${local}/gtlite-minimal-test/mods"
 
 dependencies {
-    compileOnly "com.cleanroommc:sponge-mixin:0.20.12+mixin.0.8.7"
+    // Mixin comes from MixinBooter on Forge 1.12 (already in the list below).
 
     // Everything binds to the jars that will actually run next to us.
     compileOnly files("${local}/Supergiant-Forge/build/libs/AppliedEnergistics2-Supergiant-1.1.3+70d589ef5-all.jar")

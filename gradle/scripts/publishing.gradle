@@ -24,24 +24,30 @@ setDefaultProperty('publish_to_maven', true, false)
 setDefaultProperty('publish_to_jitpack', false, false)
 setDefaultProperty('maven_group', false, propertyString('root_package'))
 setDefaultProperty('maven_artifact_id', false, propertyString('mod_id'))
-setDefaultProperty('maven_developer_id', false, '')
-setDefaultProperty('maven_developer_name', false, '')
+setDefaultProperty('maven_developer_id', false, 'FormlessDragon')
+setDefaultProperty('maven_developer_name', false, 'FormlessDragon')
 setDefaultProperty('maven_license_name', false, propertyString('mod_license'))
-setDefaultProperty('maven_license_url', false, '')
+setDefaultProperty('maven_license_url', false, 'https://www.gnu.org/licenses/lgpl-3.0.txt')
 setDefaultProperty('maven_scm_url', false, propertyString('mod_url'))
 setDefaultProperty('jitpack_group', false, '')
 setDefaultProperty('jitpack_artifact_id', false, '')
 setDefaultProperty('jitpack_version', false, '')
 
-def publishMainJarTask = propertyBool('enable_shadow') ? 'remapShadowJar' : 'remapJar'
+def publishMainJarTask = propertyBool('enable_shadow') ? 'reobfShadowJar' : 'reobfJar'
 
 def configureMavenJavaPublication = { MavenPublication publication, String groupId, String artifactId, String publicationVersion ->
     def scmUrl = propertyString('maven_scm_url')
     def scmConnectionUrl = scmUrl.endsWith('.git') ? scmUrl : "${scmUrl}.git"
 
     publication.from components.java
-    publication.artifact(tasks.named(publishMainJarTask)) {
-        classifier = null
+    // MDG replaces the Java component's development variant with the remapped jar.
+    // Publish both explicitly, and exclude the Shadow plugin's optional variants.
+    publication.setArtifacts([tasks.named(publishMainJarTask), tasks.named('jar')])
+    if (propertyBool('generate_sources_jar')) {
+        publication.artifact(tasks.named('sourcesJar'))
+    }
+    if (propertyBool('generate_javadocs_jar')) {
+        publication.artifact(tasks.named('javadocJar'))
     }
     publication.setGroupId(groupId)
     publication.setArtifactId(artifactId)
@@ -89,6 +95,9 @@ if (propertyBool('publish_to_maven')) {
     assertProperty('maven_license_name')
     assertProperty('maven_license_url')
     assertProperty('maven_scm_url')
+    assertProperty('signingInMemoryKey')
+
+    def signingInMemoryKeyPassword = project.findProperty('signingInMemoryKeyPassword')?.toString() ?: ''
 
     publishing {
         repositories {
@@ -134,6 +143,14 @@ if (propertyBool('publish_to_maven')) {
     }.configureEach {
         dependsOn verifyMavenPomHasNoDependencies
     }
+
+    signing {
+        useInMemoryPgpKeys(
+                propertyString('signingInMemoryKey'),
+                signingInMemoryKeyPassword
+        )
+        sign publishing.publications.mavenJava
+    }
 }
 
 if (propertyBool('publish_to_jitpack')) {
@@ -156,7 +173,7 @@ if (propertyBool('publish_to_jitpack')) {
         }
     }
 
-    def verifyJitpackMavenPomHasNoDependencies = tasks.register('verifyJitpackMavenPomHasNoDependencies') {
+    def verifyMavenPomHasNoDependencies = tasks.register('verifyJitpackMavenPomHasNoDependencies') {
         def generatedPom = layout.buildDirectory.file('publications/mavenJava/pom-default.xml')
 
         dependsOn tasks.named('generatePomFileForMavenJavaPublication')
@@ -182,6 +199,6 @@ if (propertyBool('publish_to_jitpack')) {
     tasks.matching { task ->
         task.name == 'publishMavenJavaPublicationToJitpackRepository'
     }.configureEach {
-        dependsOn verifyJitpackMavenPomHasNoDependencies
+        dependsOn verifyMavenPomHasNoDependencies
     }
 }
