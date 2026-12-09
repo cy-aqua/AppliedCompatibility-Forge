@@ -46,3 +46,33 @@ A Forge 14.23.5.2860 build needs all of the following, in this order:
 4. Build the Forge jar, drop it next to Supergiant + GTCEu + `gtlitecore-1.0.0.jar` in
    `gtlite-minimal-test/diagnostic-no-LiteCore-java21/mods`, and check that
    `Missing appeng.api.networking.crafting.ICraftingProvider` no longer appears.
+
+## S3-A prune round (this commit)
+
+Pruned to the minimal bridge set the pack needs:
+
+- removed bridges: buildinggadgets, enderioae, jecharacters, mmce, mmceaddons,
+  moremekasuitmodules, packagedauto, pneumaticcraft
+- removed mixin packages: aquaacrobatics, buildinggadgets, congregamystica, crt,
+  enderioae, mmce, mmceaddons, moremekasuitmodules, packagedauto, packagingprovider,
+  pneumaticcraft, recipehandler
+- kept: bridge/{ae,gtceu}, mixins/{gtceu,mc}, appcompat_at.cfg, appcompat.mixin.json
+
+`gradle/scripts/dependencies.gradle` now binds only local files:
+
+    Supergiant-Forge/build/libs/AppliedEnergistics2-Supergiant-1.1.3+70d589ef5-all.jar
+    gtlite-minimal-test/mods/{gregtech-...,HadEnoughItems-...,theoneprobe-...,
+                               CodeChickenLib-...,modularui-...,!mixinbooter-10.7}.jar
+
+Remaining port work (blocked this round):
+
+1. `build.gradle` still declares `unimined` in the `plugins {}` block. Offline that fails on the
+   plugin *marker* (`xyz.wagyourtail.unimined.gradle.plugin:1.4.36-kappa`) even though the module
+   itself is cached. Fix: drop it from `plugins {}`, and after the file's `import` lines add
+       buildscript { dependencies { classpath 'xyz.wagyourtail.unimined:unimined:1.4.36-kappa' } }
+       apply plugin: 'xyz.wagyourtail.unimined'
+   (the import block must stay first, which is what broke my in-place attempt).
+2. Then replace `cleanroom { ... }` with `forge { }`, delete `crl.dev.mixin` and the GTCEu
+   `srg2mcp` mapping-prep plumbing, and point the AT/mixin wiring at MixinBooter.
+3. Compile iteratively: the pruned tree still contains 314 java files; expect API deltas where the
+   Cleanroom AE2 API differs from the shadow jar's `appeng.api.*`.
