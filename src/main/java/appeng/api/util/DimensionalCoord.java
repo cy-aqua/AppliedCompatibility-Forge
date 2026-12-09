@@ -14,6 +14,11 @@ public class DimensionalCoord {
         this.pos = tile.getPos();
     }
 
+    public DimensionalCoord(final World world, final BlockPos pos) {
+        this.world = world;
+        this.pos = pos == null ? BlockPos.ORIGIN : pos;
+    }
+
     public World getWorld() {
         return this.world;
     }

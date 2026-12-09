@@ -52,10 +52,11 @@ public class RegistryContainer implements IRegistryContainer {
     private final IChargerRegistry charger = new ChargerRegistry();
     private final IWirelessTermRegistry wireless = new WirelessRegistry();
     private final UnsupportedRegistries unsupported = new UnsupportedRegistries();
+    private final IMovableRegistry movable = new MovableTileRegistry();
 
     @Override
     public IMovableRegistry movable() {
-        return this.unsupported;
+        return this.movable;
     }
 
     @Override
