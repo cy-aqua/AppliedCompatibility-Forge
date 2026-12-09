@@ -243,9 +243,9 @@ if (propertyBool('enable_shadow')) {
         archiveClassifier = 'all'
         // The moddev runtime classpath does not expose this library to shadow's dependency
         // filter, so its classes are added straight from the resolved artifact.
-        from({ fastutilRuntimeJars.collect { zipTree(it) } }) {
-            exclude 'META-INF/MANIFEST.MF', 'META-INF/*.SF', 'META-INF/*.DSA', 'META-INF/*.RSA'
-        }
+        // Supergiant owns the shared relocated 8.x ABI. Bundling Forge's runtime
+        // fastutil 7.x here under the same package can shadow its newer methods.
+        // Relocate our references, but let the required Supergiant jar supply classes.
         relocate 'it.unimi.dsi.fastutil', 'ae2.shadow.fastutil'
         mergeServiceFiles()
     }
