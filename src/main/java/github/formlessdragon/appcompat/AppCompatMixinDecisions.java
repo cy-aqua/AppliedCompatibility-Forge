@@ -122,6 +122,11 @@ public final class AppCompatMixinDecisions {
     }
 
     private static boolean isModLoaded(final String modid) {
-        return net.minecraftforge.fml.common.Loader.isModLoaded(modid);
-    }
+        try {
+            return net.minecraftforge.fml.common.Loader.isModLoaded(modid);
+        } catch (Throwable early) {
+            // The loader map does not exist yet while mixin configs are decided.
+            return false;
+        }
+}
 }
