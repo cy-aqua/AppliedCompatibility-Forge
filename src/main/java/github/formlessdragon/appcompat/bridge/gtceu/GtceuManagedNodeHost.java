@@ -11,6 +11,8 @@ import net.minecraft.util.math.BlockPos;
 import net.minecraft.world.World;
 
 public final class GtceuManagedNodeHost {
+    private static final org.apache.logging.log4j.Logger LOGGER =
+        org.apache.logging.log4j.LogManager.getLogger(GtceuManagedNodeHost.class);
 
     private static final IGridNodeListener<GtceuManagedNodeHost> NODE_LISTENER = new NodeListener();
 
@@ -18,6 +20,7 @@ public final class GtceuManagedNodeHost {
     private IManagedGridNode node;
     private boolean externalNode;
     private boolean destroyed;
+    private boolean warned;
 
     public GtceuManagedNodeHost(final IGridProxyable host, final String tagName) {
         this.host = host;
@@ -25,6 +28,7 @@ public final class GtceuManagedNodeHost {
     }
 
     public IManagedGridNode node() {
+        this.tryEnsureCreated();
         return this.node;
     }
 
@@ -57,6 +61,26 @@ public final class GtceuManagedNodeHost {
         this.node.create(world, pos);
     }
 
+    /** Retries node creation when the machine only gets its world position after onReady. */
+    private void tryEnsureCreated() {
+        if (this.externalNode || this.destroyed || this.node.isReady()) {
+            return;
+        }
+        final World world = this.world();
+        final BlockPos pos = this.pos();
+        if (world == null || pos == null || world.isRemote) {
+            return;
+        }
+        try {
+            this.node.create(world, pos);
+        } catch (RuntimeException failure) {
+            if (!this.warned) {
+                this.warned = true;
+                LOGGER.warn("GTCEu ME host could not create its grid node at {}", pos, failure);
+            }
+        }
+    }
+
     public void destroy() {
         if (!this.externalNode && !this.destroyed) {
             this.destroyed = true;
@@ -77,6 +101,7 @@ public final class GtceuManagedNodeHost {
     }
 
     public IGridNode newNode() {
+        this.tryEnsureCreated();
         return this.node.getNode();
     }
 
