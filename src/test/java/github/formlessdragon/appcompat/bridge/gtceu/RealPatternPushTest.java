@@ -17,7 +17,8 @@ class RealPatternPushTest {
  static void set(Object o,String n,Object v) throws Exception {RealPatternInventoryTest.set(o,n,v);}
  @Test void actualItemChain() throws Exception {run(false);}
  @Test void actualFluidChain() throws Exception {run(true);}
- void run(boolean fluid) throws Exception {
+ void run(boolean fluid) throws Exception {run(fluid,false);}
+ void run(boolean fluid,boolean large) throws Exception {
   var hostType=Class.forName("gregtechlite.gtlitecore.common.metatileentity.part.PartMachineMECraftingPatternInputHatch");
   Object host=RealPatternInventoryTest.unsafe().allocateInstance(hostType);
   set(host,"aeProxy",RealPatternInventoryTest.unsafe().allocateInstance(ActiveProxy.class));set(host,"workingEnabled",true);set(host,"mirrors",new ArrayList<>());set(host,"_supportFluids",true);
@@ -41,14 +42,14 @@ class RealPatternPushTest {
   var manualType=Class.forName(hostType.getName()+"$ManualInventory");var ctor=manualType.getDeclaredConstructors()[0];ctor.setAccessible(true);set(host,"manualInventory",ctor.newInstance(host));
   var circuit=Class.forName("gregtech.api.capability.impl.GhostCircuitItemStackHandler").getConstructor(Class.forName("gregtech.api.metatileentity.MetaTileEntity")).newInstance(host);set(host,"circuitInventory",circuit);
   Object handler=slotType.getMethod("getConsumableItemHandler").invoke(slot);Object tanks=slotType.getMethod("getConsumableFluidHandler").invoke(slot);
-  var ctrlType=Class.forName("gregtech.common.metatileentities.multi.electric.MetaTileEntityVacuumFreezer");Object ctrl=RealPatternInventoryTest.unsafe().allocateInstance(ctrlType);
+  var ctrlType=Class.forName(large?"gregtechlite.gtlitecore.common.metatileentity.multiblock.advanced.MultiblockAssembler":"gregtech.common.metatileentities.multi.electric.MetaTileEntityVacuumFreezer");Object ctrl=RealPatternInventoryTest.unsafe().allocateInstance(ctrlType);
   var output=new net.minecraftforge.items.ItemStackHandler(1);set(ctrl,"outputInventory",output);set(ctrl,"notifiedItemInputList",new ArrayList<>());set(ctrl,"notifiedFluidInputList",new ArrayList<>());
   set(ctrl,"outputFluidInventory",tanks);
-  var energyType=Class.forName("gregtech.api.capability.IEnergyContainer");var storedEnergy=new java.util.concurrent.atomic.AtomicLong(1000000);Object energy=java.lang.reflect.Proxy.newProxyInstance(energyType.getClassLoader(),new Class<?>[]{energyType},(p,m,a)->m.getReturnType()==long.class?(m.getName().equals("getEnergyStored")?storedEnergy.get():1000000L):m.getReturnType()==boolean.class?false:0);set(ctrl,"energyContainer",energy);
+  var energyType=Class.forName("gregtech.api.capability.IEnergyContainer");var storedEnergy=new java.util.concurrent.atomic.AtomicLong(1000000);Object energy=java.lang.reflect.Proxy.newProxyInstance(energyType.getClassLoader(),new Class<?>[]{energyType},(p,m,a)->m.getReturnType()==long.class?(m.getName().equals("getEnergyStored")?storedEnergy.get():large?524288L:1000000L):m.getReturnType()==boolean.class?false:0);set(ctrl,"energyContainer",energy);
   var config=Class.forName("gregtech.common.ConfigHolder").getField("machines").get(null);config.getClass().getField("enableMaintenance").setBoolean(config,false);
-  var logicType=Class.forName("gregtech.api.capability.impl.MultiblockRecipeLogic");Object logic=RealPatternInventoryTest.unsafe().allocateInstance(logicType);set(logic,"metaTileEntity",ctrl);
+  var logicType=Class.forName("gregtech.api.capability.impl.MultiblockRecipeLogic");Object logic=RealPatternInventoryTest.unsafe().allocateInstance(large?Class.forName(ctrlType.getName()+"$LargeAssemblerRecipeLogic"):logicType);set(logic,"metaTileEntity",ctrl);if(large){set(logic,"this$0",ctrl);set(ctrl,"robotArmCasingTier",13);set(ctrl,"conveyorCasingTier",13);set(ctrl,"tier",13); }
   for(String field:new String[]{"ocParams","ocResult"})set(logic,field,Class.forName("gregtech.api.recipes.logic."+(field.equals("ocParams")?"OCParams":"OCResult")).getConstructor().newInstance());
-  set(recipe,"duration",20);set(recipe,"EUt",8L);set(recipe,"outputs",List.of(new ItemStack(Items.GOLD_INGOT,2)));set(recipe,"fluidOutputs",List.of());
+  set(recipe,"duration",large?4000:20);set(recipe,"EUt",large?120L:8L);if(large){set(logic,"allowOverclocking",true);storedEnergy.set(16777216);}set(recipe,"outputs",List.of(new ItemStack(Items.GOLD_INGOT,2)));set(recipe,"fluidOutputs",List.of());
   Object empty=Class.forName("gregtech.api.recipes.chance.output.ChancedOutputList").getMethod("empty").invoke(null);set(recipe,"chancedOutputs",empty);set(recipe,"chancedFluidOutputs",empty);set(recipe,"recipePropertyStorage",Class.forName("gregtech.api.recipes.properties.RecipePropertyStorage").getField("EMPTY").get(null));
   var consume=Class.forName("gregtech.api.capability.impl.AbstractRecipeLogic").getDeclaredMethod("setupAndConsumeRecipeInputs",recipeType,net.minecraftforge.items.IItemHandlerModifiable.class,Class.forName("gregtech.api.capability.IMultipleTankHandler"));consume.setAccessible(true);
   assertTrue(Class.forName("gregtechlite.gtlitecore.api.capability.SingletonDualInputAdapter").isInstance(logic));
@@ -57,7 +58,7 @@ class RealPatternPushTest {
   set(logic,"gtlitecore$dualInputRecipeCache",cache);
   // Compile and query a real RecipeMap; do not prepopulate candidate caches.
   var mapType=Class.forName("gregtech.api.recipes.RecipeMap");Object map=RealPatternInventoryTest.unsafe().allocateInstance(mapType);
-  set(map,"lookup",Class.forName("gregtech.api.recipes.map.Branch").getConstructor().newInstance());set(map,"recipeByCategory",new HashMap<>());set(map,"fluidIngredientRoot",new WeakHashMap<>());set(map,"chanceFunction",mapType.getField("DEFAULT_CHANCE_FUNCTION").get(null));
+  set(map,"recipeBuilderSample",Class.forName("gregtech.api.recipes.builders.SimpleRecipeBuilder").getConstructor().newInstance());set(map,"maxInputs",9);set(map,"maxOutputs",1);set(map,"maxFluidInputs",1);set(map,"lookup",Class.forName("gregtech.api.recipes.map.Branch").getConstructor().newInstance());set(map,"recipeByCategory",new HashMap<>());set(map,"fluidIngredientRoot",new WeakHashMap<>());set(map,"chanceFunction",mapType.getField("DEFAULT_CHANCE_FUNCTION").get(null));
   assertEquals(true,mapType.getMethod("compileRecipe",recipeType).invoke(map,recipe));set(logic,"recipeMap",map);set(ctrl,"recipeMap",map);
 
   var search=logicType.getDeclaredMethod("gtlitecore$trySearchNewRecipeDualInput");search.setAccessible(true);
