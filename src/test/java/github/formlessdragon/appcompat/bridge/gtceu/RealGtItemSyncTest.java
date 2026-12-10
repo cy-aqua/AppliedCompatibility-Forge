@@ -41,7 +41,7 @@ class RealGtItemSyncTest {
    var node=new org.objectweb.asm.tree.ClassNode();new org.objectweb.asm.ClassReader(in).accept(node,0);
    assertTrue(node.invisibleAnnotations!=null && node.invisibleAnnotations.get(0).desc.equals("Lzone/rong/mixinbooter/MixinLoader;"));
   } catch(java.io.IOException ex) {throw new RuntimeException(ex);}
-  assertEquals(java.util.List.of("appcompat.quantity.mixin.json", "appcompat.stocking.mixin.json"),loader.getMixinConfigs());
+  assertEquals(java.util.List.of("appcompat.quantity.mixin.json", "appcompat.stocking.mixin.json", "appcompat.pattern-diagnostics.mixin.json"),loader.getMixinConfigs());
  }
  @Test void productionMixinMethodsOnActualGtSlotAndCodec() throws Exception {
   var loader=new java.net.URLClassLoader(new java.net.URL[]{java.nio.file.Path.of("../evidence/stage5-quantity-followup/gt-named-test-only.jar").toUri().toURL()},getClass().getClassLoader()) {

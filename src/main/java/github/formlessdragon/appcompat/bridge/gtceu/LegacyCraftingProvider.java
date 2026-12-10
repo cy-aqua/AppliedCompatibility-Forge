@@ -40,10 +40,10 @@ public final class LegacyCraftingProvider implements ICraftingProvider {
         });
         return List.copyOf(result);
     }
-    public boolean isBusy() { return provider.isBusy(); }
+    public boolean isBusy() { boolean busy = provider.isBusy(); PatternDiagnostics.push(provider, "availability-busy=" + busy); return busy; }
     public boolean pushPattern(IPatternDetails pattern, KeyCounter[] holders, int multiplier) {
         var option = options.get(pattern);
-        if (option == null || multiplier != 1 || option.medium().isBusy()) return false;
+        if (option == null || multiplier != 1 || option.medium().isBusy()) { PatternDiagnostics.push(provider,"unavailable-pattern-or-multiplier-or-busy"); return false; }
         var stacks = new ArrayList<ItemStack>();
         for (var holder : holders) for (var entry : holder) {
             long amount = entry.getLongValue();
@@ -58,7 +58,8 @@ public final class LegacyCraftingProvider implements ICraftingProvider {
             public boolean canInteractWith(EntityPlayer player) { return false; }
         }, Math.max(1, stacks.size()), 1);
         for (int i = 0; i < stacks.size(); i++) table.setInventorySlotContents(i, stacks.get(i));
-        if (!option.medium().pushPattern(option.details(), table)) return false;
+        if (!option.medium().pushPattern(option.details(), table)) { PatternDiagnostics.push(option.medium(),"legacy-rejected"); return false; }
+        PatternDiagnostics.push(option.medium(),"accepted-before-holder-clear");
         for (var holder : holders) holder.clear();
         return true;
     }
