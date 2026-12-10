@@ -68,7 +68,7 @@ public final class AppCompatMixinDecisions {
             case "mmce" -> enableMMCE && mmceLoaded && shouldApplyMMCE(mixinName);
             case "mmceaddons" ->
                 enableMMCE && enableMMCEAddons && mmceaddonsLoaded && mmceLoaded && thaumicEnergisticsLoaded;
-            case "gtceu" -> enableGTCEu && gtceuLoaded;
+            case "gtceu" -> enableGTCEu && isModLoaded("gregtech");
             case "packagedauto" -> packagedautoLoaded && shouldApplyPackage(mixinName)
                 && (enablePackagedAuto || mixinName.equals("packagedauto.MixinTileBase")
                 && enablePackagingProvider && packagingproviderLoaded);

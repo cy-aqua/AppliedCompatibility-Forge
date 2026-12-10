@@ -8,8 +8,7 @@
   "mixins": [
     "mc.MixinCraftingHelper",
     "mc.MixinGameRegistry",
-    "mc.MixinEncodedPatternItem",
-    "gtceu.MixinWrappedItemStack"
+    "mc.MixinEncodedPatternItem"
   ],
   "client": [],
   "server": []

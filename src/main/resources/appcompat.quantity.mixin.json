@@ -1,0 +1,13 @@
+{
+  "required": true,
+  "minVersion": "0.8",
+  "package": "github.formlessdragon.appcompat.mixins",
+  "compatibilityLevel": "JAVA_21",
+  "plugin": "github.formlessdragon.appcompat.MixinConfigPlugin",
+  "target": "@env(DEFAULT)",
+  "mixins": [
+    "gtceu.MixinWrappedItemStack"
+  ],
+  "client": [],
+  "server": []
+}
