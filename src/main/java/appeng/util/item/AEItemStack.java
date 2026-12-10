@@ -35,8 +35,36 @@ public class AEItemStack implements IAEItemStack {
         return new AEItemStack(key, amount);
     }
 
-    public static AEItemStack fromItemStack(final ItemStack stack) {
-        if (stack == null || stack.isEmpty()) {
+    /**
+     * Reads back what {@link #writeToNBT(NBTTagCompound)} wrote. GregTech serialises its ME busses and
+     * hatches by calling this on every stored stack, so a missing reader made the whole block entity
+     * fail to load and the machine vanished with the save.
+     */
+    public static IAEItemStack fromNBT(final NBTTagCompound data) {
+        if (data == null) {
+            return null;
+        }
+        if (data.hasKey("key", 10)) {
+            final AEItemKey key = AEItemKey.fromTag(data.getCompoundTag("key"));
+            final AEItemStack stack = fromKey(key, Math.max(1L, data.getLong("amount")));
+            if (stack != null) {
+                stack.setCountRequestable(data.getLong("requestable"));
+                if (data.getBoolean("craftable")) {
+                    stack.setCraftable(true);
+                }
+            }
+            return stack;
+        }
+        // Older saves kept the plain item tag next to a "Cnt" count.
+        final ItemStack item = new ItemStack(data.getCompoundTag("item"));
+        final AEItemStack stack = fromItemStack(item);
+        if (stack != null) {
+            stack.setStackSize(Math.max(1L, data.getLong("Cnt")));
+        }
+        return stack;
+    }
+
+    public static AEItemStack fromItemStack(final ItemStack stack) {        if (stack == null || stack.isEmpty()) {
             return null;
         }
         final AEItemKey key = AEItemKey.of(stack);
@@ -46,19 +74,6 @@ public class AEItemStack implements IAEItemStack {
         return new AEItemStack(key, stack.getCount());
     }
 
-    public static AEItemStack fromNBT(final NBTTagCompound nbt) {
-        if (nbt == null || nbt.isEmpty()) {
-            return null;
-        }
-        final AEItemKey key = AEItemKey.fromTag(nbt.getCompoundTag("key"));
-        if (key == null) {
-            return null;
-        }
-        final AEItemStack stack = new AEItemStack(key, nbt.getLong("amount"));
-        stack.countRequestable = nbt.getLong("requestable");
-        stack.craftable = nbt.getBoolean("craftable");
-        return stack;
-    }
 
     public static AEItemStack fromPacket(final ByteBuf data) {
         final PacketBuffer packet = new PacketBuffer(data);

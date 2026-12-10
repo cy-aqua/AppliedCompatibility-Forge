@@ -35,6 +35,33 @@ public class AEFluidStack implements IAEFluidStack {
         return new AEFluidStack(key, amount);
     }
 
+    /**
+     * Reads back what {@link #writeToNBT(NBTTagCompound)} wrote; the fluid stocking hatch stores its
+     * contents the same way as the item bus, so it needed the same reader.
+     */
+    public static IAEFluidStack fromNBT(final NBTTagCompound data) {
+        if (data == null) {
+            return null;
+        }
+        if (data.hasKey("key", 10)) {
+            final AEFluidKey key = AEFluidKey.fromTag(data.getCompoundTag("key"));
+            final AEFluidStack stack = fromKey(key, Math.max(1L, data.getLong("amount")));
+            if (stack != null) {
+                stack.setCountRequestable(data.getLong("requestable"));
+                if (data.getBoolean("craftable")) {
+                    stack.setCraftable(true);
+                }
+            }
+            return stack;
+        }
+        final FluidStack fluid = FluidStack.loadFluidStackFromNBT(data.getCompoundTag("Fluid"));
+        final AEFluidStack stack = fromFluidStack(fluid);
+        if (stack != null) {
+            stack.setStackSize(Math.max(1L, data.getLong("Cnt")));
+        }
+        return stack;
+    }
+
     public static AEFluidStack fromGenericKey(final AEKey key, final long amount) {
         if (!(key instanceof AEFluidKey fluidKey)) {
             return null;
@@ -53,19 +80,6 @@ public class AEFluidStack implements IAEFluidStack {
         return new AEFluidStack(key, stack.amount);
     }
 
-    public static AEFluidStack fromNBT(final NBTTagCompound nbt) {
-        if (nbt == null || nbt.isEmpty()) {
-            return null;
-        }
-        final AEFluidKey key = AEFluidKey.fromTag(nbt.getCompoundTag("key"));
-        if (key == null) {
-            return null;
-        }
-        final AEFluidStack stack = new AEFluidStack(key, nbt.getLong("amount"));
-        stack.countRequestable = nbt.getLong("requestable");
-        stack.craftable = nbt.getBoolean("craftable");
-        return stack;
-    }
 
     public static AEFluidStack fromPacket(final ByteBuf data) {
         final PacketBuffer packet = new PacketBuffer(data);
