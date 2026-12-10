@@ -15,6 +15,7 @@ dependencies {
     compileOnly files("$gtlite/theoneprobe-1.12-1.4.28.jar")
     compileOnly files("$gtlite/CodeChickenLib-1.12.2-3.2.3.358-universal.jar")
     compileOnly files("$gtlite/modularui-3.1.6.jar")
+compileOnly files("$gtlite/gtlitecore-1.0.0.jar")
     compileOnly files("$gtlite/!mixinbooter-10.7.jar")
 
     compileOnly 'com.google.code.findbugs:jsr305:3.0.2'
