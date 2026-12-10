@@ -9,7 +9,8 @@ public enum Upgrades {
     FUZZY,
     INVERTER,
     CRAFTING,
-    PATTERN_CAPACITY;
+    PATTERN_CAPACITY,
+    PATTERN_EXPANSION;
 
     public void registerItem(final ItemStack stack, final int maxSupported) {
     }

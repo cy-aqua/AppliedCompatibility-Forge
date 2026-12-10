@@ -16,6 +16,10 @@ public final class GtceuGridAdapter implements IGrid {
 
     @Override
     public MENetworkEvent postEvent(final MENetworkEvent ev) {
+        if (ev instanceof appeng.api.networking.events.MENetworkCraftingPatternChange change
+            && change.getNode() instanceof GtceuGridNodeAdapter adapter) {
+            this.grid.getCraftingService().refreshNodeCraftingProvider(adapter.unwrap());
+        }
         return ev;
     }
 

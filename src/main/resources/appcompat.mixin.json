@@ -7,7 +7,9 @@
   "target": "@env(DEFAULT)",
   "mixins": [
     "mc.MixinCraftingHelper",
-    "mc.MixinGameRegistry"
+    "mc.MixinGameRegistry",
+    "mc.MixinEncodedPatternItem",
+    "gtceu.MixinWrappedItemStack"
   ],
   "client": [],
   "server": []

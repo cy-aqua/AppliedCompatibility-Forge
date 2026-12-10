@@ -63,10 +63,12 @@ public class AENetworkProxy {
     }
 
     public boolean isActive() {
+        this.managedHost.newNode();
         return this.managedHost.node().isActive();
     }
 
     public boolean isPowered() {
+        this.managedHost.newNode();
         return this.managedHost.node().isPowered();
     }
 

@@ -21,6 +21,7 @@ public final class GtceuManagedNodeHost {
     private boolean externalNode;
     private boolean destroyed;
     private boolean warned;
+    private boolean craftingRegistered;
 
     public GtceuManagedNodeHost(final IGridProxyable host, final String tagName) {
         this.host = host;
@@ -28,7 +29,6 @@ public final class GtceuManagedNodeHost {
     }
 
     public IManagedGridNode node() {
-        this.tryEnsureCreated();
         return this.node;
     }
 
@@ -58,6 +58,7 @@ public final class GtceuManagedNodeHost {
         if (world == null || pos == null) {
             throw new IllegalStateException("GTCEu ME host has no world or position");
         }
+        this.registerCraftingProvider();
         this.node.create(world, pos);
     }
 
@@ -72,12 +73,29 @@ public final class GtceuManagedNodeHost {
             return;
         }
         try {
+            this.registerCraftingProvider();
             this.node.create(world, pos);
         } catch (RuntimeException failure) {
             if (!this.warned) {
                 this.warned = true;
                 LOGGER.warn("GTCEu ME host could not create its grid node at {}", pos, failure);
             }
+        }
+    }
+
+    private void registerCraftingProvider() {
+        if (this.craftingRegistered || this.externalNode) return;
+        final TileEntity tile = world().getTileEntity(pos());
+        if (tile == null || !tile.getClass().getName().equals("gregtech.api.metatileentity.MetaTileEntityHolder")) return;
+        try {
+            Object machine = tile.getClass().getMethod("getMetaTileEntity").invoke(tile);
+            if (machine instanceof appeng.api.networking.crafting.ICraftingProvider provider) {
+                this.node.addService(ae2.api.networking.crafting.ICraftingProvider.class,
+                    new LegacyCraftingProvider(this::world, provider));
+            }
+            this.craftingRegistered = true;
+        } catch (ReflectiveOperationException failure) {
+            throw new IllegalStateException("Cannot inspect GTCEu crafting provider", failure);
         }
     }
 
