@@ -85,7 +85,9 @@ public class AENetworkProxy {
     public IStorageGrid getStorage() {
         final ae2.api.networking.IGrid grid = this.managedHost.node().getGrid();
         if (grid == null) {
-            return null;
+            // GregTech calls getMonitor() while a chunk loads and only guards against a null monitor,
+            // never a null storage grid, so an offline grid answers instead of null.
+            return GtceuStorageGridAdapter.offline();
         }
         return new GtceuStorageGridAdapter(grid.getStorageService(), grid.getEnergyService());
     }
