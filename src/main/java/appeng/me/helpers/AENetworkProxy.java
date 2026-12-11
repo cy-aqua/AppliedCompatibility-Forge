@@ -85,9 +85,12 @@ public class AENetworkProxy {
     public IStorageGrid getStorage() {
         final ae2.api.networking.IGrid grid = this.managedHost.node().getGrid();
         if (grid == null) {
-            // GregTech calls getMonitor() while a chunk loads and only guards against a null monitor,
-            // never a null storage grid, so an offline grid answers instead of null.
-            return GtceuStorageGridAdapter.offline();
+            // Legacy Applied Energistics reported an absent grid by throwing, and the callers in this
+            // pack rely on it: GregTech's MetaTileEntityAEHostablePart.getMonitor() catches
+            // GridAccessException and answers a null monitor, while gtlitecore's PatternSlot.refund()
+            // takes its drop-or-refund branch instead of injecting into a null monitor and clearing the
+            // slot afterwards anyway, which is what made refunded material vanish.
+            throw GtceuStorageGridAdapter.addressUnavailable();
         }
         return new GtceuStorageGridAdapter(grid.getStorageService(), grid.getEnergyService());
     }
@@ -95,7 +98,7 @@ public class AENetworkProxy {
     public IEnergyGrid getEnergy() {
         final ae2.api.networking.IGrid grid = this.managedHost.node().getGrid();
         if (grid == null) {
-            return null;
+            throw GtceuStorageGridAdapter.addressUnavailable();
         }
         return new GtceuEnergyGridAdapter(grid.getEnergyService());
     }

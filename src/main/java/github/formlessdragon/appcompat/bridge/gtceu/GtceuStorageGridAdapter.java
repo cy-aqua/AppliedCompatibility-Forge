@@ -30,6 +30,21 @@ public final class GtceuStorageGridAdapter implements IStorageGrid {
         this.energy = energy;
     }
 
+    /**
+     * Throws the legacy {@code GridAccessException} without a {@code throws} clause.
+     * <p>
+     * The bridge methods that report an absent grid keep their old signatures, which callers were
+     * compiled against, so the checked exception is thrown through a generic sneaky-throw. Callers in
+     * this pack catch it exactly like the original mod does.
+     */
+    public static RuntimeException addressUnavailable() {
+        return GtceuStorageGridAdapter.<RuntimeException>sneakyThrow(new appeng.me.GridAccessException());
+    }
+
+    @SuppressWarnings("unchecked")
+    private static <T extends Throwable> T sneakyThrow(final Throwable throwable) throws T {
+        throw (T) throwable;
+    }
     public static IStorageGrid offline() {
         return OFFLINE;
     }
