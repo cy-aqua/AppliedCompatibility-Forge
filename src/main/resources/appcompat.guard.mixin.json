@@ -1,0 +1,16 @@
+{
+  "required": true,
+  "minVersion": "0.8",
+  "package": "github.formlessdragon.appcompat.mixin.gt",
+  "compatibilityLevel": "JAVA_21",
+  "mixins": [
+    "MixinStockingBusShare",
+    "MixinStockingHatchShare",
+    "MixinPatternInputHatchShare",
+    "MixinStockingItemSlot",
+    "MixinStockingFluidSlot"
+  ],
+  "client": [],
+  "server": [],
+  "setSourceFile": true
+}
