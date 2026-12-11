@@ -36,9 +36,9 @@ public final class ApiParts implements IParts {
     private final IItemDefinition p2PTunnelRedstone = item("part.p2p_tunnel.redstone", AEParts.REDSTONE_P2P_TUNNEL);
     private final IItemDefinition p2PTunnelItems = item("part.p2p_tunnel.item", AEParts.ITEM_P2P_TUNNEL);
     private final IItemDefinition p2PTunnelFluids = item("part.p2p_tunnel.fluid", AEParts.FLUID_P2P_TUNNEL);
-    private final IItemDefinition p2PTunnelEU = item("part.p2p_tunnel.eu", AEParts.IC2_P2P_TUNNEL);
+    private final IItemDefinition p2PTunnelEU = item("part.p2p_tunnel.eu", AEParts.GTEU_P2P_TUNNEL);
     private final IItemDefinition p2PTunnelFE = item("part.p2p_tunnel.fe", AEParts.FE_P2P_TUNNEL);
-    private final IItemDefinition p2PTunnelGTEU = legacyPart("part.p2p_tunnel.gteu", 470);
+    private final IItemDefinition p2PTunnelGTEU = item("part.p2p_tunnel.gteu", AEParts.GTEU_P2P_TUNNEL);
     private final IItemDefinition p2PTunnelLight = item("part.p2p_tunnel.light", AEParts.LIGHT_P2P_TUNNEL);
     private final IItemDefinition cableAnchor = item("part.cable_anchor", AEParts.CABLE_ANCHOR);
     private final IItemDefinition monitor = item("part.monitor", AEParts.MONITOR);

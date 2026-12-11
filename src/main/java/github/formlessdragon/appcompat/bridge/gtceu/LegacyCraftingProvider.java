@@ -43,15 +43,21 @@ public final class LegacyCraftingProvider implements ICraftingProvider {
     public boolean isBusy() { boolean busy = provider.isBusy(); PatternDiagnostics.push(provider, "availability-busy=" + busy); return busy; }
     public boolean pushPattern(IPatternDetails pattern, KeyCounter[] holders, int multiplier) {
         var option = options.get(pattern);
-        if (option == null || multiplier != 1 || option.medium().isBusy()) { PatternDiagnostics.push(provider,"unavailable-pattern-or-multiplier-or-busy"); return false; }
+        if (option == null || multiplier < 1 || option.medium().isBusy()) { PatternDiagnostics.push(provider,"unavailable-pattern-or-multiplier-or-busy"); return false; }
+        // A multiplier above one asks for the pattern several times in a single push, so every input is
+        // scaled up front; the machine either takes the whole batch or nothing, which keeps the counts
+        // conserved instead of silently pushing only one batch.
         var stacks = new ArrayList<ItemStack>();
         for (var holder : holders) for (var entry : holder) {
             long amount = entry.getLongValue();
             if (amount == 0) continue;
-            if (amount < 0 || amount > Integer.MAX_VALUE) return false;
-            if (entry.getKey() instanceof AEItemKey key) stacks.add(key.toStack((int) amount));
+            if (amount < 0) return false;
+            if (amount > Integer.MAX_VALUE / multiplier) return false;
+            long scaled = amount * multiplier;
+            if (scaled > Integer.MAX_VALUE) return false;
+            if (entry.getKey() instanceof AEItemKey key) stacks.add(key.toStack((int) scaled));
             else if (entry.getKey() instanceof ae2.api.stacks.AEFluidKey)
-                stacks.add(ae2.api.stacks.GenericStack.wrapInItemStack(entry.getKey(), amount));
+                stacks.add(ae2.api.stacks.GenericStack.wrapInItemStack(entry.getKey(), scaled));
             else return false;
         }
         var table = new InventoryCrafting(new Container() {

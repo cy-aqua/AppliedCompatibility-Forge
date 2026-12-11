@@ -305,7 +305,8 @@ public final class LegacyAeItemMappings {
         m.put(465, part(AEParts.IC2_P2P_TUNNEL));
         m.put(467, part(AEParts.LIGHT_P2P_TUNNEL));
         m.put(469, part(AEParts.FE_P2P_TUNNEL));
-        m.put(470, ERROR);
+        // 470 was the IC2 EU tunnel; without IC2 the GregTech energy tunnel is the EU tunnel players expect.
+        m.put(470, part(AEParts.GTEU_P2P_TUNNEL));
         m.put(480, part(AEParts.PATTERN_ACCESS_TERMINAL));
         m.put(520, part(AEParts.TERMINAL));
         m.put(521, part(AEParts.PATTERN_ACCESS_TERMINAL));
