@@ -10,7 +10,8 @@
     "MixinStockingItemSlot",
     "MixinStockingFluidSlot",
     "MixinPatternInputHatchWake",
-    "MixinPatternInputHatchRefund"
+    "MixinPatternInputHatchRefund",
+    "MixinPatternInputHatchPushGate"
   ],
   "client": [],
   "server": [],
