@@ -72,6 +72,47 @@ public final class ReadOnlyItemHandlerView implements IItemHandlerModifiable {
         return new ReadOnlyItemHandlerView(delegate);
     }
 
+    /**
+     * Wraps {@code delegate} if it has at least {@code requiredSlots} slots, otherwise returns a
+     * fixed-size empty read-only view of {@code requiredSlots} slots so MUI2 slot registration never
+     * throws {@link IndexOutOfBoundsException} if a bound master disappears mid-open.
+     */
+    public static ReadOnlyItemHandlerView ofOrFixedEmpty(IItemHandler delegate, int requiredSlots) {
+        if (delegate != null && delegate.getSlots() >= requiredSlots) {
+            return of(delegate);
+        }
+        final int slotCount = Math.max(0, requiredSlots);
+        return new ReadOnlyItemHandlerView(new IItemHandler() {
+            @Override
+            public int getSlots() {
+                return slotCount;
+            }
+
+            @Nonnull
+            @Override
+            public ItemStack getStackInSlot(int slot) {
+                return ItemStack.EMPTY;
+            }
+
+            @Nonnull
+            @Override
+            public ItemStack insertItem(int slot, @Nonnull ItemStack stack, boolean simulate) {
+                return stack == null ? ItemStack.EMPTY : stack;
+            }
+
+            @Nonnull
+            @Override
+            public ItemStack extractItem(int slot, int amount, boolean simulate) {
+                return ItemStack.EMPTY;
+            }
+
+            @Override
+            public int getSlotLimit(int slot) {
+                return 0;
+            }
+        });
+    }
+
     @Override
     public int getSlots() {
         return delegate.getSlots();

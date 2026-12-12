@@ -46,6 +46,24 @@ public final class FluidAmountFormatter {
         "PB"
     };
 
+    private static final long[] ITEM_BADGE_DIVISORS = {
+        1_000L,
+        1_000_000L,
+        1_000_000_000L,
+        1_000_000_000_000L,
+        1_000_000_000_000_000L,
+        1_000_000_000_000_000_000L
+    };
+
+    private static final String[] ITEM_BADGE_UNITS = {
+        "K",
+        "M",
+        "G",
+        "T",
+        "P",
+        "E"
+    };
+
     private FluidAmountFormatter() {
     }
 
@@ -290,6 +308,72 @@ public final class FluidAmountFormatter {
             trimTrailingZeros(sb);
         }
         sb.append(" B");
+        return sb.toString();
+    }
+
+    /**
+     * Formats an item count into an AE2-style compact corner badge (e.g. {@code "64"}, {@code "512"},
+     * {@code "1K"}, {@code "4.5K"}, {@code "12K"}, {@code "1.2M"}), at most 5 characters for all
+     * non-negative {@code long} values.
+     */
+    public static String formatCompactItemBadge(long count) {
+        if (count == 0L) {
+            return "0";
+        }
+        boolean negative = count < 0L;
+        if (!negative && count < 1_000L) {
+            return Long.toString(count);
+        }
+        if (negative && count > -1_000L) {
+            return Long.toString(count);
+        }
+
+        int unitIdx = 0;
+        for (int i = ITEM_BADGE_DIVISORS.length - 1; i >= 0; i--) {
+            long div = ITEM_BADGE_DIVISORS[i];
+            if (negative ? (count <= -div) : (count >= div)) {
+                unitIdx = i;
+                break;
+            }
+        }
+
+        long div = ITEM_BADGE_DIVISORS[unitIdx];
+        long whole = negative ? -(count / div) : (count / div);
+        long rem = negative ? -(count % div) : (count % div);
+
+        StringBuilder sb = new StringBuilder(8);
+        if (negative) {
+            sb.append('-');
+        }
+        if (whole < 10L) {
+            long tenthStep = div / 10L;
+            long halfTenth = div / 20L;
+            long tenths = (rem + halfTenth) / tenthStep;
+            if (tenths >= 10L) {
+                whole++;
+                tenths = 0L;
+            }
+            sb.append(whole);
+            if (tenths != 0L) {
+                sb.append('.').append(tenths);
+            }
+            sb.append(ITEM_BADGE_UNITS[unitIdx]);
+            return sb.toString();
+        }
+
+        long rounded = whole + (rem >= (div / 2L) ? 1L : 0L);
+        if (rounded >= 1_000L && unitIdx + 1 < ITEM_BADGE_UNITS.length) {
+            sb.append('1').append(ITEM_BADGE_UNITS[unitIdx + 1]);
+            return sb.toString();
+        }
+        sb.append(rounded).append(ITEM_BADGE_UNITS[unitIdx]);
+        return sb.toString();
+    }
+
+    /** Formats a signed {@code long} with comma thousands separators (e.g. {@code 12345 -> "12,345"}). */
+    public static String formatGroupedLong(long value) {
+        StringBuilder sb = new StringBuilder(28);
+        appendGroupedLong(sb, value);
         return sb.toString();
     }
 

@@ -10,6 +10,8 @@
     "MixinPatternInputMirrorWake",
     "MixinPatternInputHatchRefund",
     "MixinPatternInputHatchPushGate",
+    "MixinPatternInputHatchUI",
+    "MixinPatternInputMirrorUI",
     "MixinMultiblockPartSharedControllers",
     "MixinStockingBusSharedControllers",
     "MixinStockingHatchSharedControllers"

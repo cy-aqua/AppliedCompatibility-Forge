@@ -80,6 +80,76 @@ public final class BufferedMaterialSnapshot {
         return EMPTY;
     }
 
+    /**
+     * Reconstructs an immutable snapshot from pre-sorted entries (e.g. after network sync).
+     */
+    public static BufferedMaterialSnapshot fromEntries(List<ItemEntry> itemEntries, List<FluidEntry> fluidEntries) {
+        boolean noItems = itemEntries == null || itemEntries.isEmpty();
+        boolean noFluids = fluidEntries == null || fluidEntries.isEmpty();
+        if (noItems && noFluids) {
+            return EMPTY;
+        }
+        List<ItemEntry> sortedItems;
+        long totalItems = 0L;
+        if (noItems) {
+            sortedItems = Collections.emptyList();
+        } else {
+            List<ItemEntry> copy = new ArrayList<>(itemEntries.size());
+            for (int i = 0; i < itemEntries.size(); i++) {
+                ItemEntry entry = itemEntries.get(i);
+                if (entry != null && entry.amount > 0L) {
+                    copy.add(entry);
+                    totalItems = safeAdd(totalItems, entry.amount);
+                }
+            }
+            copy.sort(ITEM_ORDER);
+            sortedItems = copy.isEmpty() ? Collections.emptyList() : Collections.unmodifiableList(copy);
+        }
+
+        List<FluidEntry> sortedFluids;
+        long totalFluids = 0L;
+        if (noFluids) {
+            sortedFluids = Collections.emptyList();
+        } else {
+            List<FluidEntry> copy = new ArrayList<>(fluidEntries.size());
+            for (int i = 0; i < fluidEntries.size(); i++) {
+                FluidEntry entry = fluidEntries.get(i);
+                if (entry != null && entry.amountMb > 0L) {
+                    copy.add(entry);
+                    totalFluids = safeAdd(totalFluids, entry.amountMb);
+                }
+            }
+            copy.sort(FLUID_ORDER);
+            sortedFluids = copy.isEmpty() ? Collections.emptyList() : Collections.unmodifiableList(copy);
+        }
+
+        if (sortedItems.isEmpty() && sortedFluids.isEmpty()) {
+            return EMPTY;
+        }
+        return new BufferedMaterialSnapshot(sortedItems, sortedFluids, totalItems, totalFluids);
+    }
+
+    /** Creates an {@link ItemEntry} from a prototype stack and exact positive amount. */
+    public static ItemEntry createItemEntry(ItemStack prototype, long amount) {
+        if (prototype == null || prototype.isEmpty() || amount <= 0L) {
+            return null;
+        }
+        ItemStack copy = prototype.copy();
+        copy.setCount(1);
+        NBTTagCompound tag = copy.getTagCompound();
+        return new ItemEntry(copy, copy.getMetadata(), tag == null ? null : tag.copy(), amount);
+    }
+
+    /** Creates a {@link FluidEntry} from a fluid, optional NBT tag, and exact positive mB amount. */
+    public static FluidEntry createFluidEntry(Fluid fluid, NBTTagCompound tag, long amountMb) {
+        if (fluid == null || amountMb <= 0L) {
+            return null;
+        }
+        NBTTagCompound tagCopy = tag == null ? null : tag.copy();
+        FluidStack proto = new FluidStack(fluid, 1, tagCopy == null ? null : tagCopy.copy());
+        return new FluidEntry(proto, tagCopy, amountMb);
+    }
+
     /** Aggregates all non-empty items and fluids held in {@code hatch}'s {@code internalInventory}. */
     public static BufferedMaterialSnapshot fromHatch(Object hatch) {
         return fromSlots(PatternSlotInspector.slotsOf(hatch));
