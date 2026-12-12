@@ -44,6 +44,10 @@ public final class SharedControllerTracker {
         return this.controllers.isEmpty();
     }
 
+    /** Read-only view of the attached controllers, in attach order. */
+    public java.util.List<Object> controllers() {
+        return java.util.Collections.unmodifiableList(this.controllers);
+    }
     public int size() {
         return this.controllers.size();
     }

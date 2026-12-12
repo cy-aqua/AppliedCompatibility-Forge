@@ -31,10 +31,33 @@ public abstract class MixinPatternInputHatchPushGate {
     }
 
     /** @return {controllers seen, controllers that are formed and running} */
+    /** True when that controller is formed and running, or hides the information. */
+    private boolean appcompat$controllerReady(Object controller) {
+        if (controller == null) {
+            return false;
+        }
+        return this.appcompat$callBoolean(controller, "isWorkingEnabled")
+            && this.appcompat$formationAllows(controller);
+    }
+
     private int[] appcompat$countControllers() {
         int controllers = 0;
         int ready = 0;
         Object self = this;
+        // Every controller the shared-part tracker knows about counts too, so a hatch that two
+        // machines share is not refused while the other machine is still running.
+        if (self instanceof github.formlessdragon.appcompat.bridge.gtceu.SharedControllerAccess access) {
+            github.formlessdragon.appcompat.bridge.gtceu.SharedControllerTracker trackers =
+                access.appcompat$trackers();
+            if (trackers != null) {
+                for (Object tracked : trackers.controllers()) {
+                    controllers++;
+                    if (this.appcompat$controllerReady(tracked)) {
+                        ready++;
+                    }
+                }
+            }
+        }
         controllers += this.appcompat$hasController(self) ? 1 : 0;
         ready += this.appcompat$isReady(self) ? 1 : 0;
         try {
