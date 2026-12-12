@@ -2,6 +2,9 @@ package github.formlessdragon.appcompat.mixin.gt;
 
 import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.util.EnumHand;
+import github.formlessdragon.appcompat.bridge.gtceu.PatternWakePolicy;
+import github.formlessdragon.appcompat.bridge.gtceu.PushGatePolicy;
+import github.formlessdragon.appcompat.bridge.gtceu.RefundPolicy;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.injection.At;

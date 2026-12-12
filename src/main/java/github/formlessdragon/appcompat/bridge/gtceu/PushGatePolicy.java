@@ -1,4 +1,4 @@
-package github.formlessdragon.appcompat.mixin.gt;
+package github.formlessdragon.appcompat.bridge.gtceu;
 
 /** Whether a new order may be pushed into a pattern input hatch. */
 public final class PushGatePolicy {

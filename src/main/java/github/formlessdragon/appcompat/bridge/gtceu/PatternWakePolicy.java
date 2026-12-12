@@ -1,4 +1,4 @@
-package github.formlessdragon.appcompat.mixin.gt;
+package github.formlessdragon.appcompat.bridge.gtceu;
 
 /**
  * Decides whether the pattern input hatch has to look at its slots again.

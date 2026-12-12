@@ -1,4 +1,4 @@
-package github.formlessdragon.appcompat.mixin.gt;
+package github.formlessdragon.appcompat.bridge.gtceu;
 
 /** Whether a right click should refund the material a pattern slot still holds. */
 public final class RefundPolicy {
