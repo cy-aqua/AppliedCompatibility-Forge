@@ -19,6 +19,17 @@ public class NetworkHandler {
             github.formlessdragon.appcompat.bridge.ae.LegacyFluidSlotsMessage.class, 1, net.minecraftforge.fml.relauncher.Side.CLIENT);
         channel.registerMessage(appeng.core.sync.packets.PacketFluidSlot.Handler.class,
             appeng.core.sync.packets.PacketFluidSlot.class, 2, net.minecraftforge.fml.relauncher.Side.SERVER);
+        // Dedicated server also needs discriminator 3 to encode master highlight packets.
+        channel.registerMessage(appeng.core.sync.packets.PacketHighlightPatternMaster.Handler.class,
+            appeng.core.sync.packets.PacketHighlightPatternMaster.class, 3, net.minecraftforge.fml.relauncher.Side.CLIENT);
+    }
+
+    public void sendHighlightPatternMaster(net.minecraft.entity.player.EntityPlayerMP player,
+                                           int dimensionId, int x, int y, int z, int durationMs) {
+        if (player != null) {
+            channel.sendTo(new appeng.core.sync.packets.PacketHighlightPatternMaster(
+                dimensionId, x, y, z, durationMs), player);
+        }
     }
 
     public net.minecraftforge.fml.common.network.simpleimpl.SimpleNetworkWrapper channel() { return channel; }

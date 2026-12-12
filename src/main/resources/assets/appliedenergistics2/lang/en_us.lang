@@ -8,3 +8,7 @@ appcompat.conduitswapper.tooltip.bound=AE2 Network: Bound
 appcompat.conduitswapper.tooltip.unlinked=AE2 Network: Unlinked
 appcompat.conduitswapper.tooltip.target=Target: %s
 appcompat.conduitswapper.tooltip.position=Position: %s, %s, %s, Dimension %s
+appcompat.pattern_hatch.refund.no_material=[Pattern Hatch] No buffered materials to refund.
+appcompat.pattern_hatch.refund.all_refunded=[Pattern Hatch] Refunded all buffered materials to ME network (Items: %s, Fluids: %s).
+appcompat.pattern_hatch.refund.partial_remaining=[Pattern Hatch] Partially refunded to ME network (Refunded: %s items, %s fluids; Remaining: %s items, %s fluids, safely kept in hatch).
+appcompat.pattern_hatch.refund.offline=[Pattern Hatch] ME network is offline or unavailable; all buffered materials remain safely stored in place without evaporating or dropping.

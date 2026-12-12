@@ -652,6 +652,7 @@ sourceSets {
         java.srcDir 'src/test/java'
         java.include 'github/formlessdragon/appcompat/mixin/gt/PatternWakePolicyTest.java'
         java.include 'github/formlessdragon/appcompat/bridge/gtceu/PatternGuardLogicTest.java'
+        java.include 'github/formlessdragon/appcompat/bridge/gtceu/PatternHatchPhase2Test.java'
         compileClasspath += sourceSets.main.output + sourceSets.main.compileClasspath + configurations.testCompileClasspath
         runtimeClasspath += output + sourceSets.main.output + sourceSets.main.compileClasspath + configurations.testRuntimeClasspath
     }

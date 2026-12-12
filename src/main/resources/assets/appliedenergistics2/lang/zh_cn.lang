@@ -8,3 +8,7 @@ appcompat.conduitswapper.tooltip.bound=AE2 网络：已绑定
 appcompat.conduitswapper.tooltip.unlinked=AE2 网络：未连接
 appcompat.conduitswapper.tooltip.target=目标：%s
 appcompat.conduitswapper.tooltip.position=位置：%s，%s，%s，维度 %s
+appcompat.pattern_hatch.refund.no_material=[样板仓] 当前没有滞留材料需要退回。
+appcompat.pattern_hatch.refund.all_refunded=[样板仓] 已将全部滞留材料退回 ME 网络（物品：%s，流体：%s）。
+appcompat.pattern_hatch.refund.partial_remaining=[样板仓] 部分滞留材料已退回 ME 网络（已退回：物品 %s，流体 %s；剩余滞留：物品 %s，流体 %s，暂存原位未掉落）。
+appcompat.pattern_hatch.refund.offline=[样板仓] ME 网络离线或未连接，无法退料；全部滞留材料已暂存原位，不会蒸发也不会掉落。
