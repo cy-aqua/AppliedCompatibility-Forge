@@ -1,7 +1,10 @@
 package github.formlessdragon.appcompat.mixin.gt;
 
+import github.formlessdragon.appcompat.bridge.gtceu.PatternSlotInspector;
 import github.formlessdragon.appcompat.bridge.gtceu.SharedControllerAccess;
 import github.formlessdragon.appcompat.bridge.gtceu.SharedControllerTracker;
+import gregtech.api.capability.INotifiableHandler;
+import gregtech.api.metatileentity.MetaTileEntity;
 import gregtech.api.metatileentity.multiblock.MultiblockControllerBase;
 import net.minecraft.util.math.BlockPos;
 import org.spongepowered.asm.mixin.Mixin;
@@ -10,6 +13,9 @@ import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
+
+import java.lang.reflect.Field;
+import java.lang.reflect.Modifier;
 
 /**
  * Keeps a shared multiblock part attached to every controller that uses it.
@@ -63,31 +69,42 @@ public abstract class MixinMultiblockPartSharedControllers implements SharedCont
         if (!trackers.detach(leaving)) {
             return false;
         }
-        Object next = trackers.currentController(leaving);
-        if (next instanceof MultiblockControllerBase fallback) {
-            this.controllerTile = fallback;
-            this.controllerPos = fallback.getPos();
+        MultiblockControllerBase fallback = null;
+        for (Object candidate : java.util.List.copyOf(trackers.controllers())) {
+            if (!PatternSlotInspector.isControllerValid(candidate)) {
+                trackers.detach(candidate);
+                continue;
+            }
+            if (fallback == null && candidate instanceof MultiblockControllerBase valid) {
+                fallback = valid;
+            }
         }
+        if (fallback == null) {
+            return false;
+        }
+        this.controllerTile = fallback;
+        this.controllerPos = fallback.getPos();
         // GregTech removes the controller from its notifiable handlers inside the very method that is
-        // being cancelled here, so the leaving controller would stay on the notification list and keep
-        // receiving updates. Doing it here keeps the set and the notification list in step.
+        // being cancelled here, so remove only the leaving controller from notifiable handlers.
         this.appcompat$dropNotifiable(leaving);
         return !trackers.isEmpty();
     }
 
     /**
-     * Removes the leaving controller from every notifiable handler held by this part.
-     * <p>
-     * The handlers are found by walking the fields for anything that offers
-     * {@code removeNotifiableMetaTileEntity}, which avoids depending on where GregTech keeps them and
-     * keeps working when a subclass adds another handler.
+     * Removes the leaving controller from every {@link INotifiableHandler} field held by this part.
+     * Uses the public {@link INotifiableHandler} interface directly so package-private handler
+     * subclasses never fail with {@link IllegalAccessException} and unrelated fields are never touched.
      */
+    @Unique
     private void appcompat$dropNotifiable(Object leaving) {
-        if (leaving == null) {
+        if (!(leaving instanceof MetaTileEntity controller)) {
             return;
         }
         for (Class<?> type = this.getClass(); type != null && type != Object.class; type = type.getSuperclass()) {
-            for (java.lang.reflect.Field field : type.getDeclaredFields()) {
+            for (Field field : type.getDeclaredFields()) {
+                if (Modifier.isStatic(field.getModifiers())) {
+                    continue;
+                }
                 Object value;
                 try {
                     field.setAccessible(true);
@@ -95,14 +112,12 @@ public abstract class MixinMultiblockPartSharedControllers implements SharedCont
                 } catch (ReflectiveOperationException | RuntimeException ignored) {
                     continue;
                 }
-                if (value == null) {
-                    continue;
-                }
-                try {
-                    value.getClass().getMethod("removeNotifiableMetaTileEntity",
-                        gregtech.api.metatileentity.MetaTileEntity.class).invoke(value, leaving);
-                } catch (ReflectiveOperationException | RuntimeException ignored) {
-                    // Not a notifiable handler; nothing to keep in step.
+                if (value instanceof INotifiableHandler handler) {
+                    try {
+                        handler.removeNotifiableMetaTileEntity(controller);
+                    } catch (RuntimeException ignored) {
+                        // Ignore custom handlers that reject removal.
+                    }
                 }
             }
         }

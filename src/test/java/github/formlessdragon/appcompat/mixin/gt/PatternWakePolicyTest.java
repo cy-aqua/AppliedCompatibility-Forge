@@ -1,5 +1,6 @@
 package github.formlessdragon.appcompat.mixin.gt;
 
+import github.formlessdragon.appcompat.bridge.gtceu.PatternWakePolicy;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 

@@ -69,7 +69,7 @@ public final class GtceuManagedNodeHost {
         }
         final World world = this.world();
         final BlockPos pos = this.pos();
-        if (world == null || pos == null || world.isRemote) {
+        if (!(world instanceof net.minecraft.world.WorldServer) || pos == null || world.isRemote) {
             return;
         }
         try {

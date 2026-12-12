@@ -648,6 +648,13 @@ sourceSets {
         compileClasspath += sourceSets.main.output + sourceSets.main.compileClasspath + configurations.testCompileClasspath
         runtimeClasspath += output + sourceSets.main.output + sourceSets.main.compileClasspath + configurations.testRuntimeClasspath
     }
+    patternRegression {
+        java.srcDir 'src/test/java'
+        java.include 'github/formlessdragon/appcompat/mixin/gt/PatternWakePolicyTest.java'
+        java.include 'github/formlessdragon/appcompat/bridge/gtceu/PatternGuardLogicTest.java'
+        compileClasspath += sourceSets.main.output + sourceSets.main.compileClasspath + configurations.testCompileClasspath
+        runtimeClasspath += output + sourceSets.main.output + sourceSets.main.compileClasspath + configurations.testRuntimeClasspath
+    }
 }
 def verifyFluidRegressionSources = tasks.register('verifyFluidRegressionSources') {
     dependsOn(generateTagsSource)
@@ -678,6 +685,18 @@ tasks.register('fluidRegressionTest', Test) {
 }
 
 tasks.named('compileFluidRegressionJava').configure { dependsOn(syncDevResourcesToClasses, syncDevClassesToResources) }
+tasks.named('compilePatternRegressionJava').configure { dependsOn(syncDevResourcesToClasses, syncDevClassesToResources) }
+
+tasks.register('patternRegressionTest', Test) {
+    group = 'verification'
+    description = 'Runs pattern wake, mirror, push-gate, shared-controller, and legacy crafting provider regression tests.'
+    dependsOn tasks.named('patternRegressionClasses'), verifyNoJavaStreams
+    testClassesDirs = sourceSets.patternRegression.output.classesDirs
+    classpath = sourceSets.patternRegression.runtimeClasspath
+    useJUnitPlatform()
+    javaLauncher.set(javaToolchains.launcherFor { languageVersion = JavaLanguageVersion.of(25) })
+    testLogging { exceptionFormat = 'full' }
+}
 
 // Inspect the production reobfuscated archive, never only the named development classes.
 tasks.register('verifyProductionBootstrap') {

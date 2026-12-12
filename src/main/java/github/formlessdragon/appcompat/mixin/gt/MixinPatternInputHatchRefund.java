@@ -1,12 +1,11 @@
 package github.formlessdragon.appcompat.mixin.gt;
 
+import github.formlessdragon.appcompat.bridge.gtceu.PatternSlotInspector;
+import github.formlessdragon.appcompat.bridge.gtceu.RefundPolicy;
 import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.util.EnumHand;
-import github.formlessdragon.appcompat.bridge.gtceu.PatternWakePolicy;
-import github.formlessdragon.appcompat.bridge.gtceu.PushGatePolicy;
-import github.formlessdragon.appcompat.bridge.gtceu.RefundPolicy;
 import org.spongepowered.asm.mixin.Mixin;
-import org.spongepowered.asm.mixin.Shadow;
+import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
@@ -14,7 +13,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 /**
  * Adds a manual way to send stuck material back to the network.
  * <p>
- * The hatch refuses the click only for a sneak with an empty hand while a pattern slot still holds
+ * The hatch intercepts the click only for a sneak with an empty hand while a pattern slot still holds
  * material; the quartz knife rename needs a non-sneaking player and the interface and wrench paths
  * live outside this method, so neither is affected. The refund runs with {@code dropOnFail = false},
  * which leaves the material in the slot if the network is down instead of dropping it.
@@ -31,7 +30,7 @@ public abstract class MixinPatternInputHatchRefund {
         if (player == null || player.getHeldItem(hand) == null || !player.getHeldItem(hand).isEmpty()) {
             return;
         }
-        if (!RefundPolicy.shouldRefund(player.isSneaking(), true, this.appcompat$anySlotHoldsMaterial())) {
+        if (!RefundPolicy.shouldRefund(player.isSneaking(), true, PatternSlotInspector.anySlotHoldsMaterial(this))) {
             return;
         }
         if (player.getEntityWorld() != null && player.getEntityWorld().isRemote) {
@@ -42,33 +41,9 @@ public abstract class MixinPatternInputHatchRefund {
         cir.setReturnValue(true);
     }
 
-    private boolean appcompat$anySlotHoldsMaterial() {
-        Object[] slots = this.appcompat$slots();
-        if (slots == null) {
-            return false;
-        }
-        for (Object slot : slots) {
-            if (slot == null) {
-                continue;
-            }
-            try {
-                Object items = slot.getClass().getMethod("getItemInventory").invoke(slot);
-                if (items instanceof java.util.List<?> list && !list.isEmpty()) {
-                    return true;
-                }
-                Object fluids = slot.getClass().getMethod("getFluidInventory").invoke(slot);
-                if (fluids instanceof java.util.List<?> list && !list.isEmpty()) {
-                    return true;
-                }
-            } catch (ReflectiveOperationException | RuntimeException ignored) {
-                // A slot without those accessors holds no refund material for this purpose.
-            }
-        }
-        return false;
-    }
-
+    @Unique
     private void appcompat$refundAll(EntityPlayer player) {
-        Object[] slots = this.appcompat$slots();
+        Object[] slots = PatternSlotInspector.slotsOf(this);
         if (slots == null) {
             return;
         }
@@ -94,19 +69,5 @@ public abstract class MixinPatternInputHatchRefund {
                 // A slot that cannot refund keeps its contents; nothing is dropped here by design.
             }
         }
-    }
-/** @return the pattern slots of the target, read reflectively so no field type has to match. */
-    private Object[] appcompat$slots() {
-        for (Class<?> type = this.getClass(); type != null && type != Object.class; type = type.getSuperclass()) {
-            try {
-                java.lang.reflect.Field field = type.getDeclaredField("internalInventory");
-                field.setAccessible(true);
-                Object value = field.get(this);
-                return value instanceof Object[] slots ? slots : null;
-            } catch (ReflectiveOperationException | RuntimeException ignored) {
-                // Keep looking in the superclass.
-            }
-        }
-        return null;
     }
 }
