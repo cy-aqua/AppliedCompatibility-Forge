@@ -5,6 +5,7 @@ import github.formlessdragon.appcompat.bridge.gtceu.PatternMasterHighlightState;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.entity.EntityPlayerSP;
 import net.minecraft.client.renderer.GlStateManager;
+import net.minecraft.client.renderer.OpenGlHelper;
 import net.minecraft.client.renderer.RenderGlobal;
 import net.minecraft.util.math.AxisAlignedBB;
 import net.minecraft.util.text.TextComponentTranslation;
@@ -112,27 +113,28 @@ public final class PatternMasterHighlightHandler {
             bx + 1.0d + BOX_EXPAND, by + 1.0d + BOX_EXPAND, bz + 1.0d + BOX_EXPAND
         ).offset(-camX, -camY, -camZ);
 
+        GL11.glPushAttrib(
+            GL11.GL_ENABLE_BIT
+                | GL11.GL_LINE_BIT
+                | GL11.GL_COLOR_BUFFER_BIT
+                | GL11.GL_DEPTH_BUFFER_BIT
+                | GL11.GL_CURRENT_BIT
+                | GL11.GL_TEXTURE_BIT);
         GlStateManager.pushMatrix();
         try {
-            GlStateManager.disableTexture2D();
-            GlStateManager.disableLighting();
-            GlStateManager.enableBlend();
-            GlStateManager.tryBlendFuncSeparate(
+            GL11.glDisable(GL11.GL_TEXTURE_2D);
+            GL11.glDisable(GL11.GL_LIGHTING);
+            GL11.glEnable(GL11.GL_BLEND);
+            OpenGlHelper.glBlendFunc(
                 GL11.GL_SRC_ALPHA, GL11.GL_ONE_MINUS_SRC_ALPHA, GL11.GL_ONE, GL11.GL_ZERO);
-            GlStateManager.disableDepth();
-            GlStateManager.depthMask(false);
+            GL11.glDisable(GL11.GL_DEPTH_TEST);
+            GL11.glDepthMask(false);
             GL11.glLineWidth(2.5f);
 
             RenderGlobal.drawSelectionBoundingBox(box, 1.0f, 0.15f, 0.15f, 0.95f);
         } finally {
-            GL11.glLineWidth(1.0f);
-            GlStateManager.depthMask(true);
-            GlStateManager.enableDepth();
-            GlStateManager.disableBlend();
-            GlStateManager.enableLighting();
-            GlStateManager.enableTexture2D();
-            GlStateManager.color(1.0f, 1.0f, 1.0f, 1.0f);
             GlStateManager.popMatrix();
+            GL11.glPopAttrib();
         }
     }
 

@@ -13,6 +13,7 @@ import net.minecraft.util.text.TextFormatting;
 import net.minecraftforge.fluids.FluidStack;
 import net.minecraftforge.fml.relauncher.Side;
 import net.minecraftforge.fml.relauncher.SideOnly;
+import org.lwjgl.opengl.GL11;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -43,12 +44,22 @@ public final class PatternHatchClientRender {
      * Temporarily disables depth testing so the mask sits cleanly above 3D item icons.
      */
     public static void drawReadOnlySlotMask(int x, int y, int width, int height) {
-        GlStateManager.disableLighting();
-        GlStateManager.disableDepth();
-        GlStateManager.enableBlend();
-        GuiDraw.drawRect(x, y, width, height, PatternHatchGuiTextures.READONLY_MASK_COLOR);
-        GlStateManager.enableDepth();
-        GlStateManager.color(1.0f, 1.0f, 1.0f, 1.0f);
+        boolean wasLighting = GL11.glIsEnabled(GL11.GL_LIGHTING);
+        boolean wasDepth = GL11.glIsEnabled(GL11.GL_DEPTH_TEST);
+        boolean wasBlend = GL11.glIsEnabled(GL11.GL_BLEND);
+        boolean wasAlpha = GL11.glIsEnabled(GL11.GL_ALPHA_TEST);
+        boolean wasTexture2D = GL11.glIsEnabled(GL11.GL_TEXTURE_2D);
+        GL11.glPushAttrib(GL11.GL_ENABLE_BIT | GL11.GL_CURRENT_BIT | GL11.GL_COLOR_BUFFER_BIT);
+        try {
+            GlStateManager.disableLighting();
+            GlStateManager.disableDepth();
+            GlStateManager.enableBlend();
+            GuiDraw.drawRect(x, y, width, height, PatternHatchGuiTextures.READONLY_MASK_COLOR);
+        } finally {
+            restoreGlEnableState(wasLighting, wasDepth, wasBlend, wasAlpha, wasTexture2D);
+            GlStateManager.resetColor();
+            GL11.glPopAttrib();
+        }
     }
 
     /** Draws a section header such as "物品 · 17 种" or "流体 · 5 种". */
@@ -162,12 +173,22 @@ public final class PatternHatchClientRender {
     }
 
     private static void drawCellHover(int sx, int sy) {
-        GlStateManager.disableLighting();
-        GlStateManager.disableDepth();
-        GlStateManager.enableBlend();
-        GuiDraw.drawRect(sx + 1, sy + 1, 16, 16, HOVER_HIGHLIGHT_COLOR);
-        GlStateManager.enableDepth();
-        GlStateManager.color(1.0f, 1.0f, 1.0f, 1.0f);
+        boolean wasLighting = GL11.glIsEnabled(GL11.GL_LIGHTING);
+        boolean wasDepth = GL11.glIsEnabled(GL11.GL_DEPTH_TEST);
+        boolean wasBlend = GL11.glIsEnabled(GL11.GL_BLEND);
+        boolean wasAlpha = GL11.glIsEnabled(GL11.GL_ALPHA_TEST);
+        boolean wasTexture2D = GL11.glIsEnabled(GL11.GL_TEXTURE_2D);
+        GL11.glPushAttrib(GL11.GL_ENABLE_BIT | GL11.GL_CURRENT_BIT | GL11.GL_COLOR_BUFFER_BIT);
+        try {
+            GlStateManager.disableLighting();
+            GlStateManager.disableDepth();
+            GlStateManager.enableBlend();
+            GuiDraw.drawRect(sx + 1, sy + 1, 16, 16, HOVER_HIGHLIGHT_COLOR);
+        } finally {
+            restoreGlEnableState(wasLighting, wasDepth, wasBlend, wasAlpha, wasTexture2D);
+            GlStateManager.resetColor();
+            GL11.glPopAttrib();
+        }
     }
 
     /** AE2-style 0.5f scaled white + shadow corner count badge aligned to bottom-right inside cell. */
@@ -176,17 +197,56 @@ public final class PatternHatchClientRender {
             return;
         }
         FontRenderer fr = Minecraft.getMinecraft().fontRenderer;
-        GlStateManager.disableLighting();
-        GlStateManager.disableDepth();
-        GlStateManager.disableBlend();
+        boolean wasLighting = GL11.glIsEnabled(GL11.GL_LIGHTING);
+        boolean wasDepth = GL11.glIsEnabled(GL11.GL_DEPTH_TEST);
+        boolean wasBlend = GL11.glIsEnabled(GL11.GL_BLEND);
+        boolean wasAlpha = GL11.glIsEnabled(GL11.GL_ALPHA_TEST);
+        boolean wasTexture2D = GL11.glIsEnabled(GL11.GL_TEXTURE_2D);
+        GL11.glPushAttrib(GL11.GL_ENABLE_BIT | GL11.GL_CURRENT_BIT | GL11.GL_COLOR_BUFFER_BIT);
         GlStateManager.pushMatrix();
-        GlStateManager.scale(0.5f, 0.5f, 1.0f);
-        int textWidth = fr.getStringWidth(badge);
-        int drawX = (sx + 16) * 2 - textWidth;
-        int drawY = (sy + 16) * 2 - fr.FONT_HEIGHT;
-        fr.drawStringWithShadow(badge, drawX, drawY, 0xFFFFFF);
-        GlStateManager.popMatrix();
-        GlStateManager.enableDepth();
-        GlStateManager.color(1.0f, 1.0f, 1.0f, 1.0f);
+        try {
+            GlStateManager.disableLighting();
+            GlStateManager.disableDepth();
+            GlStateManager.disableBlend();
+            GlStateManager.scale(0.5f, 0.5f, 1.0f);
+            int textWidth = fr.getStringWidth(badge);
+            int drawX = (sx + 16) * 2 - textWidth;
+            int drawY = (sy + 16) * 2 - fr.FONT_HEIGHT;
+            fr.drawStringWithShadow(badge, drawX, drawY, 0xFFFFFF);
+        } finally {
+            GlStateManager.popMatrix();
+            restoreGlEnableState(wasLighting, wasDepth, wasBlend, wasAlpha, wasTexture2D);
+            GlStateManager.resetColor();
+            GL11.glPopAttrib();
+        }
+    }
+
+    private static void restoreGlEnableState(boolean lighting, boolean depth, boolean blend,
+                                             boolean alpha, boolean texture2D) {
+        if (lighting) {
+            GlStateManager.enableLighting();
+        } else {
+            GlStateManager.disableLighting();
+        }
+        if (depth) {
+            GlStateManager.enableDepth();
+        } else {
+            GlStateManager.disableDepth();
+        }
+        if (blend) {
+            GlStateManager.enableBlend();
+        } else {
+            GlStateManager.disableBlend();
+        }
+        if (alpha) {
+            GlStateManager.enableAlpha();
+        } else {
+            GlStateManager.disableAlpha();
+        }
+        if (texture2D) {
+            GlStateManager.enableTexture2D();
+        } else {
+            GlStateManager.disableTexture2D();
+        }
     }
 }
