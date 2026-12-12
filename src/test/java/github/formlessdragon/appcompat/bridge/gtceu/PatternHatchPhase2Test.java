@@ -302,17 +302,17 @@ class PatternHatchPhase2Test {
         List<BufferedMaterialSnapshot.FluidEntry> fluids = snapshot.fluids();
         assertEquals(FluidRegistry.LAVA, fluids.get(0).fluid());
         assertEquals(10_000L, fluids.get(0).amountMb());
-        assertEquals("10 B", fluids.get(0).formattedAmount());
+        assertEquals("10 B (10,000 mB)", fluids.get(0).formattedAmount());
 
         assertEquals(FluidRegistry.WATER, fluids.get(1).fluid());
         assertNull(fluids.get(1).tagCopy());
         assertEquals(4_000L, fluids.get(1).amountMb());
-        assertEquals("4 B", fluids.get(1).formattedAmount());
+        assertEquals("4 B (4,000 mB)", fluids.get(1).formattedAmount());
 
         assertEquals(FluidRegistry.WATER, fluids.get(2).fluid());
         assertEquals("high", fluids.get(2).tagCopy().getString("purity"));
         assertEquals(288L, fluids.get(2).amountMb());
-        assertEquals("0.288 B", fluids.get(2).formattedAmount());
+        assertEquals("0.288 B (288 mB)", fluids.get(2).formattedAmount());
 
         // Sample stacks are defensive copies.
         ItemStack copy = items.get(0).sampleStack();
@@ -387,23 +387,86 @@ class PatternHatchPhase2Test {
 
     @Test
     void fluidAmountFormatterHandlesBoundaryValuesWithoutPrecisionLoss() {
-        assertEquals("0 B", FluidAmountFormatter.formatBuckets(0L));
-        assertEquals("0.001 B", FluidAmountFormatter.formatBuckets(1L));
-        assertEquals("0.01 B", FluidAmountFormatter.formatBuckets(10L));
-        assertEquals("0.1 B", FluidAmountFormatter.formatBuckets(100L));
-        assertEquals("0.144 B", FluidAmountFormatter.formatBuckets(144L));
-        assertEquals("1 B", FluidAmountFormatter.formatBuckets(1_000L));
-        assertEquals("1.5 B", FluidAmountFormatter.formatBuckets(1_500L));
-        assertEquals("1.001 B", FluidAmountFormatter.formatBuckets(1_001L));
-        assertEquals("999.999 B", FluidAmountFormatter.formatBuckets(999_999L));
-        assertEquals("1000 B", FluidAmountFormatter.formatBuckets(1_000_000L));
-        assertEquals("1000.144 B", FluidAmountFormatter.formatBuckets(1_000_144L));
-        assertEquals("9223372036854775.807 B", FluidAmountFormatter.formatBuckets(Long.MAX_VALUE));
-        assertEquals("-9223372036854775.808 B", FluidAmountFormatter.formatBuckets(Long.MIN_VALUE));
+        // Full tooltip format: exact B + comma-grouped mB.
+        assertEquals("0 B (0 mB)", FluidAmountFormatter.formatBuckets(0L));
+        assertEquals("0.001 B (1 mB)", FluidAmountFormatter.formatBuckets(1L));
+        assertEquals("0.01 B (10 mB)", FluidAmountFormatter.formatBuckets(10L));
+        assertEquals("0.016 B (16 mB)", FluidAmountFormatter.formatBuckets(16L));
+        assertEquals("0.1 B (100 mB)", FluidAmountFormatter.formatBuckets(100L));
+        assertEquals("0.144 B (144 mB)", FluidAmountFormatter.formatBuckets(144L));
+        assertEquals("1 B (1,000 mB)", FluidAmountFormatter.formatBuckets(1_000L));
+        assertEquals("1.001 B (1,001 mB)", FluidAmountFormatter.formatBuckets(1_001L));
+        assertEquals("1.5 B (1,500 mB)", FluidAmountFormatter.formatBuckets(1_500L));
+        assertEquals("999.999 B (999,999 mB)", FluidAmountFormatter.formatBuckets(999_999L));
+        assertEquals("1,000 B (1,000,000 mB)", FluidAmountFormatter.formatBuckets(1_000_000L));
+        assertEquals("1,000.144 B (1,000,144 mB)", FluidAmountFormatter.formatBuckets(1_000_144L));
+        assertEquals("-1.5 B (-1,500 mB)", FluidAmountFormatter.formatBuckets(-1_500L));
+        assertEquals(
+            "9,223,372,036,854,775.807 B (9,223,372,036,854,775,807 mB)",
+            FluidAmountFormatter.formatBuckets(Long.MAX_VALUE)
+        );
+        assertEquals(
+            "-9,223,372,036,854,775.808 B (-9,223,372,036,854,775,808 mB)",
+            FluidAmountFormatter.formatBuckets(Long.MIN_VALUE)
+        );
+
+        // Ultra-short 18x18 slot corner badge format (<= 5 chars for all non-negative values).
+        long[] badgeSamples = {
+            0L, 1L, 4L, 9L, 10L, 16L, 100L, 144L, 500L, 994L, 995L,
+            1_000L, 1_001L, 1_250L, 1_500L, 9_994L, 9_995L,
+            10_000L, 12_500L, 99_949L, 99_950L,
+            100_000L, 999_499L, 999_500L,
+            1_000_000L, 1_500_000L, 9_949_999L, 9_950_000L,
+            10_000_000L, 999_499_999L, 999_500_000L,
+            1_000_000_000L, 1_500_000_000L,
+            1_000_000_000_000L, 1_000_000_000_000_000L,
+            1_000_000_000_000_000_000L, Long.MAX_VALUE
+        };
+        for (long sample : badgeSamples) {
+            String badge = FluidAmountFormatter.formatCompactBucketBadge(sample);
+            assertTrue(
+                badge.length() <= 5,
+                () -> "Badge '" + badge + "' for " + sample + " mB exceeds 5 chars"
+            );
+            assertTrue(badge.endsWith("B"), () -> "Badge '" + badge + "' must use B unit");
+        }
+        assertEquals("0B", FluidAmountFormatter.formatCompactBucketBadge(0L));
+        assertEquals(".001B", FluidAmountFormatter.formatCompactBucketBadge(1L));
+        assertEquals(".009B", FluidAmountFormatter.formatCompactBucketBadge(9L));
+        assertEquals("0.01B", FluidAmountFormatter.formatCompactBucketBadge(10L));
+        assertEquals("0.02B", FluidAmountFormatter.formatCompactBucketBadge(16L));
+        assertEquals("0.1B", FluidAmountFormatter.formatCompactBucketBadge(100L));
+        assertEquals("0.14B", FluidAmountFormatter.formatCompactBucketBadge(144L));
+        assertEquals("0.5B", FluidAmountFormatter.formatCompactBucketBadge(500L));
+        assertEquals("0.99B", FluidAmountFormatter.formatCompactBucketBadge(994L));
+        assertEquals("1B", FluidAmountFormatter.formatCompactBucketBadge(995L));
+        assertEquals("1B", FluidAmountFormatter.formatCompactBucketBadge(1_000L));
+        assertEquals("1.25B", FluidAmountFormatter.formatCompactBucketBadge(1_250L));
+        assertEquals("1.5B", FluidAmountFormatter.formatCompactBucketBadge(1_500L));
+        assertEquals("9.99B", FluidAmountFormatter.formatCompactBucketBadge(9_994L));
+        assertEquals("10B", FluidAmountFormatter.formatCompactBucketBadge(9_995L));
+        assertEquals("12.5B", FluidAmountFormatter.formatCompactBucketBadge(12_500L));
+        assertEquals("99.9B", FluidAmountFormatter.formatCompactBucketBadge(99_949L));
+        assertEquals("100B", FluidAmountFormatter.formatCompactBucketBadge(99_950L));
+        assertEquals("999B", FluidAmountFormatter.formatCompactBucketBadge(999_499L));
+        assertEquals("1kB", FluidAmountFormatter.formatCompactBucketBadge(999_500L));
+        assertEquals("1kB", FluidAmountFormatter.formatCompactBucketBadge(1_000_000L));
+        assertEquals("1.5kB", FluidAmountFormatter.formatCompactBucketBadge(1_500_000L));
+        assertEquals("9.9kB", FluidAmountFormatter.formatCompactBucketBadge(9_949_999L));
+        assertEquals("10kB", FluidAmountFormatter.formatCompactBucketBadge(9_950_000L));
+        assertEquals("999kB", FluidAmountFormatter.formatCompactBucketBadge(999_499_999L));
+        assertEquals("1MB", FluidAmountFormatter.formatCompactBucketBadge(999_500_000L));
+        assertEquals("1MB", FluidAmountFormatter.formatCompactBucketBadge(1_000_000_000L));
+        assertEquals("1.5MB", FluidAmountFormatter.formatCompactBucketBadge(1_500_000_000L));
+        assertEquals("1GB", FluidAmountFormatter.formatCompactBucketBadge(1_000_000_000_000L));
+        assertEquals("1TB", FluidAmountFormatter.formatCompactBucketBadge(1_000_000_000_000_000L));
+        assertEquals("9.2PB", FluidAmountFormatter.formatCompactBucketBadge(Long.MAX_VALUE));
+        assertEquals("-9.2PB", FluidAmountFormatter.formatCompactBucketBadge(Long.MIN_VALUE));
 
         // Compact format keeps exact precision below 1000 B and uses compact suffixes at >= 1000 B.
         assertEquals("0 B", FluidAmountFormatter.formatCompactBuckets(0L));
         assertEquals("0.001 B", FluidAmountFormatter.formatCompactBuckets(1L));
+        assertEquals("0.016 B", FluidAmountFormatter.formatCompactBuckets(16L));
         assertEquals("0.144 B", FluidAmountFormatter.formatCompactBuckets(144L));
         assertEquals("1 B", FluidAmountFormatter.formatCompactBuckets(1_000L));
         assertEquals("1.5 B", FluidAmountFormatter.formatCompactBuckets(1_500L));
@@ -534,6 +597,8 @@ class PatternHatchPhase2Test {
         assertTrue(slot0.lastSource.player().isPresent());
         assertSame(player, slot0.lastSource.player().get());
         assertEquals(PatternHatchActions.LANG_PARTIAL_REMAINING, ((TextComponentTranslation) player.messages.get(1)).getKey());
+        assertEquals("0.5 B (500 mB)", ((TextComponentTranslation) player.messages.get(1)).getFormatArgs()[1]);
+        assertEquals("0.5 B (500 mB)", ((TextComponentTranslation) player.messages.get(1)).getFormatArgs()[3]);
 
         // 3. Full refund of remaining -> ALL_REFUNDED.
         slot0.behavior = RefundBehavior.CLEAR_ALL;
@@ -548,6 +613,7 @@ class PatternHatchPhase2Test {
         assertFalse(fullRes.hasRemaining());
         assertTrue(BufferedMaterialSnapshot.fromHatch(hatch).isEmpty());
         assertEquals(PatternHatchActions.LANG_ALL_REFUNDED, ((TextComponentTranslation) player.messages.get(2)).getKey());
+        assertEquals("0.5 B (500 mB)", ((TextComponentTranslation) player.messages.get(2)).getFormatArgs()[1]);
         assertTrue(hatch.markDirtyCalls >= 2);
     }
 
