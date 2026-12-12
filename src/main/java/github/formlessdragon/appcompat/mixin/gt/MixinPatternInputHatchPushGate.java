@@ -22,8 +22,10 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 public abstract class MixinPatternInputHatchPushGate {
 
     @Inject(method = "pushPattern", at = @At("HEAD"), cancellable = true)
-    private void appcompat$refuseWhenEveryControllerIsStopped(Object pattern, Object crafting,
-                                                             CallbackInfoReturnable<Boolean> cir) {
+    private void appcompat$refuseWhenEveryControllerIsStopped(
+        appeng.api.networking.crafting.ICraftingPatternDetails pattern,
+        net.minecraft.inventory.InventoryCrafting crafting,
+        CallbackInfoReturnable<Boolean> cir) {
         int[] counts = this.appcompat$countControllers();
         if (!PushGatePolicy.allowsPush(counts[0], counts[1])) {
             cir.setReturnValue(false);

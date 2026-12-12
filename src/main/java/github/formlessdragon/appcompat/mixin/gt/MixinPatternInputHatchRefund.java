@@ -22,7 +22,8 @@ public abstract class MixinPatternInputHatchRefund {
 
     @Inject(method = "onRightClick", at = @At("HEAD"), cancellable = true)
     private void appcompat$refundOnSneakRightClick(EntityPlayer player, EnumHand hand,
-                                                   Object facing, Object hitResult,
+                                                   net.minecraft.util.EnumFacing facing,
+                                                   codechicken.lib.raytracer.CuboidRayTraceResult hitResult,
                                                    CallbackInfoReturnable<Boolean> cir) {
         if (player == null || player.getHeldItem(hand) == null || !player.getHeldItem(hand).isEmpty()) {
             return;
