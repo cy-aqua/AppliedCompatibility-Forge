@@ -20,9 +20,6 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
     targets = "gregtechlite.gtlitecore.common.metatileentity.part.PartMachineMECraftingPatternInputHatch")
 public abstract class MixinPatternInputHatchRefund {
 
-    @Shadow(remap = false)
-    private Object[] internalInventory;
-
     @Inject(method = "onRightClick", at = @At("HEAD"), cancellable = true)
     private void appcompat$refundOnSneakRightClick(EntityPlayer player, EnumHand hand,
                                                    Object facing, Object hitResult,
@@ -42,7 +39,7 @@ public abstract class MixinPatternInputHatchRefund {
     }
 
     private boolean appcompat$anySlotHoldsMaterial() {
-        Object[] slots = this.internalInventory;
+        Object[] slots = this.appcompat$slots();
         if (slots == null) {
             return false;
         }
@@ -67,7 +64,7 @@ public abstract class MixinPatternInputHatchRefund {
     }
 
     private void appcompat$refundAll(EntityPlayer player) {
-        Object[] slots = this.internalInventory;
+        Object[] slots = this.appcompat$slots();
         if (slots == null) {
             return;
         }
@@ -93,5 +90,19 @@ public abstract class MixinPatternInputHatchRefund {
                 // A slot that cannot refund keeps its contents; nothing is dropped here by design.
             }
         }
+    }
+/** @return the pattern slots of the target, read reflectively so no field type has to match. */
+    private Object[] appcompat$slots() {
+        for (Class<?> type = this.getClass(); type != null && type != Object.class; type = type.getSuperclass()) {
+            try {
+                java.lang.reflect.Field field = type.getDeclaredField("internalInventory");
+                field.setAccessible(true);
+                Object value = field.get(this);
+                return value instanceof Object[] slots ? slots : null;
+            } catch (ReflectiveOperationException | RuntimeException ignored) {
+                // Keep looking in the superclass.
+            }
+        }
+        return null;
     }
 }
