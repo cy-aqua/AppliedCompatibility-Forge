@@ -8,7 +8,10 @@
     "MixinStockingFluidSlot",
     "MixinPatternInputHatchWake",
     "MixinPatternInputHatchRefund",
-    "MixinPatternInputHatchPushGate"
+    "MixinPatternInputHatchPushGate",
+    "MixinMultiblockPartSharedControllers",
+    "MixinStockingBusSharedControllers",
+    "MixinStockingHatchSharedControllers"
   ],
   "client": [],
   "server": [],
