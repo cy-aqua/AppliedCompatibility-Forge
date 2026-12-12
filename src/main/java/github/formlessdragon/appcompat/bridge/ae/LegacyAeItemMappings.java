@@ -302,7 +302,9 @@ public final class LegacyAeItemMappings {
         m.put(461, part(AEParts.REDSTONE_P2P_TUNNEL));
         m.put(462, part(AEParts.ITEM_P2P_TUNNEL));
         m.put(463, part(AEParts.FLUID_P2P_TUNNEL));
-        m.put(465, part(AEParts.IC2_P2P_TUNNEL));
+        // Without IC2 that part is not registered at all, so the legacy id falls back to the GregTech EU tunnel
+        // instead of handing null to part(...), which would throw while the mapping table is built.
+        m.put(465, AEParts.IC2_P2P_TUNNEL == null ? part(AEParts.GTEU_P2P_TUNNEL) : part(AEParts.IC2_P2P_TUNNEL));
         m.put(467, part(AEParts.LIGHT_P2P_TUNNEL));
         m.put(469, part(AEParts.FE_P2P_TUNNEL));
         // 470 was the IC2 EU tunnel; without IC2 the GregTech energy tunnel is the EU tunnel players expect.
