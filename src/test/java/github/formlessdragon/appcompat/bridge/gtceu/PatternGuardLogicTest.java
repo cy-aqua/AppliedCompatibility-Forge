@@ -9,6 +9,13 @@ import ae2.crafting.pattern.AEProcessingPattern;
 import appeng.api.networking.crafting.ICraftingPatternDetails;
 import appeng.api.networking.crafting.ICraftingProvider;
 import appeng.api.networking.crafting.ICraftingProviderHelper;
+import appeng.api.storage.data.IAEFluidStack;
+import appeng.api.storage.data.IAEItemStack;
+import appeng.fluids.util.AEFluidStack;
+import appeng.fluids.util.FluidList;
+import appeng.util.item.AEItemStack;
+import gregtech.common.inventory.appeng.SerializableFluidList;
+import gregtech.common.inventory.appeng.SerializableItemList;
 import net.minecraft.init.Bootstrap;
 import net.minecraft.init.Items;
 import net.minecraft.inventory.InventoryCrafting;
@@ -90,9 +97,46 @@ class PatternGuardLogicTest {
 
     public static final class FakeWorkable {
         int cacheClears;
+        boolean invalidInputsForRecipes = true;
+        final List<Object> invalidatedInputList = new ArrayList<>();
+        Object previousRecipe = new Object();
+        boolean active;
+
+        public boolean isActive() {
+            return active;
+        }
 
         public void clearInventoryRecipeCache() {
             cacheClears++;
+        }
+    }
+
+    public static final class PlainGtWorkable {
+        boolean invalidInputsForRecipes = true;
+        final List<Object> invalidatedInputList = new ArrayList<>();
+        Object previousRecipe = new Object();
+        boolean active;
+
+        public boolean isActive() {
+            return active;
+        }
+    }
+
+    public static final class PlainGtController {
+        boolean valid = true;
+        int notifications;
+        final PlainGtWorkable workable = new PlainGtWorkable();
+
+        public boolean isValid() {
+            return valid;
+        }
+
+        public PlainGtWorkable getRecipeMapWorkable() {
+            return workable;
+        }
+
+        public void addNotifiedInput(Object input) {
+            notifications++;
         }
     }
 
@@ -214,12 +258,20 @@ class PatternGuardLogicTest {
         var hatch = new FakeHatch();
         var primary = new FakeController();
         var secondary = new FakeController();
+        secondary.workable.invalidatedInputList.add(new Object());
+        var activeController = new FakeController();
+        activeController.workable.active = true;
+        Object activeRecipe = activeController.workable.previousRecipe;
+        var plainGt = new PlainGtController();
+        plainGt.workable.invalidatedInputList.add(new Object());
         var invalid = new FakeController();
         invalid.valid = false;
 
         hatch.controller = primary;
         hatch.tracker.attach(primary);
         hatch.tracker.attach(secondary);
+        hatch.tracker.attach(activeController);
+        hatch.tracker.attach(plainGt);
         hatch.tracker.attach(invalid);
 
         PatternSlotInspector.notifyTrackedControllers(hatch, true);
@@ -227,7 +279,80 @@ class PatternGuardLogicTest {
         Assertions.assertEquals(0, primary.notifications, "primary is notified by vanilla GTLite");
         Assertions.assertEquals(1, secondary.notifications);
         Assertions.assertEquals(1, secondary.workable.cacheClears);
+        Assertions.assertFalse(secondary.workable.invalidInputsForRecipes);
+        Assertions.assertTrue(secondary.workable.invalidatedInputList.isEmpty());
+        Assertions.assertNull(secondary.workable.previousRecipe);
+
+        // Active controller clears invalidInputsForRecipes without discarding its running recipe.
+        Assertions.assertEquals(1, activeController.notifications);
+        Assertions.assertFalse(activeController.workable.invalidInputsForRecipes);
+        Assertions.assertSame(activeRecipe, activeController.workable.previousRecipe);
+
+        // Plain GTCEu recipe logic without GTLite's clearInventoryRecipeCache still refreshes cleanly.
+        Assertions.assertEquals(1, plainGt.notifications);
+        Assertions.assertFalse(plainGt.workable.invalidInputsForRecipes);
+        Assertions.assertTrue(plainGt.workable.invalidatedInputList.isEmpty());
+        Assertions.assertNull(plainGt.workable.previousRecipe);
+
         Assertions.assertEquals(0, invalid.notifications);
+    }
+
+    @Test
+    void serializableFluidListAcceptsZeroSeedAndDrainsCleanly() {
+        var tag = new NBTTagCompound();
+        tag.setString("purity", "high");
+        AEFluidStack zeroWater = AEFluidStack.fromFluidStack(new FluidStack(FluidRegistry.WATER, 0, tag));
+        Assertions.assertNotNull(zeroWater);
+        Assertions.assertEquals(0L, zeroWater.getStackSize());
+        Assertions.assertFalse(zeroWater.isMeaningful());
+        Assertions.assertEquals(FluidRegistry.WATER, zeroWater.getFluid());
+        Assertions.assertEquals("high", zeroWater.getFluidStack().tag.getString("purity"));
+        Assertions.assertNull(AEFluidStack.fromFluidStack(new FluidStack(FluidRegistry.WATER, -1)));
+
+        var buffer = new SerializableFluidList();
+        buffer.add(AEFluidStack.fromFluidStack(new FluidStack(FluidRegistry.WATER, 1000)));
+        buffer.add(AEFluidStack.fromFluidStack(new FluidStack(FluidRegistry.WATER, 500, tag)));
+        Assertions.assertFalse(buffer.isEmpty());
+
+        IAEFluidStack stored = buffer.getFirstItem();
+        Assertions.assertNotNull(stored);
+        Assertions.assertEquals(1500L, stored.getStackSize());
+
+        stored.reset();
+        Assertions.assertTrue(buffer.isEmpty());
+        Assertions.assertFalse(buffer.iterator().hasNext());
+        Assertions.assertEquals(0, buffer.serializeNBT().tagCount());
+        Assertions.assertEquals(0, buffer.size());
+
+        var fluidList = new FluidList();
+        fluidList.add(null);
+        fluidList.addStorage(AEFluidStack.fromFluidStack(new FluidStack(FluidRegistry.WATER, 250)));
+        Assertions.assertFalse(fluidList.isEmpty());
+        fluidList.getFirstItem().reset();
+        Assertions.assertTrue(fluidList.isEmpty());
+        Assertions.assertEquals(0, fluidList.size());
+    }
+
+    @Test
+    void serializableItemListIgnoresNullAndDrainsWithoutReloadDupe() {
+        var buffer = new SerializableItemList();
+        buffer.add(null);
+        buffer.addStorage(null);
+        Assertions.assertTrue(buffer.isEmpty());
+
+        buffer.add(AEItemStack.fromItemStack(new ItemStack(Items.IRON_INGOT, 32)));
+        buffer.add(AEItemStack.fromItemStack(new ItemStack(Items.IRON_INGOT, 32)));
+        Assertions.assertFalse(buffer.isEmpty());
+
+        IAEItemStack stored = buffer.getFirstItem();
+        Assertions.assertNotNull(stored);
+        Assertions.assertEquals(64L, stored.getStackSize());
+
+        stored.reset();
+        Assertions.assertTrue(buffer.isEmpty());
+        Assertions.assertFalse(buffer.iterator().hasNext());
+        Assertions.assertEquals(0, buffer.serializeNBT().tagCount());
+        Assertions.assertEquals(0, buffer.size());
     }
 
     private static ItemStack encodedProcessingPattern(ItemStack inputItem, long inputAmount,

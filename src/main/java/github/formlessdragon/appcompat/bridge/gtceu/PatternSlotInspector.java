@@ -201,13 +201,62 @@ public final class PatternSlotInspector {
     }
 
     private static void clearDualInputCache(Object controller) {
+        Object workable;
         try {
-            Object workable = controller.getClass().getMethod("getRecipeMapWorkable").invoke(controller);
-            if (workable != null) {
-                workable.getClass().getMethod("clearInventoryRecipeCache").invoke(workable);
-            }
+            workable = controller.getClass().getMethod("getRecipeMapWorkable").invoke(controller);
         } catch (ReflectiveOperationException | RuntimeException ignored) {
-            // Not a recipe-map controller with GTLite's dual-input adapter.
+            return;
+        }
+        if (workable == null) {
+            return;
+        }
+        // GTLite's MixinMultiblockRecipeLogic implements SingletonDualInputAdapter.clearInventoryRecipeCache()
+        // at runtime on MultiblockRecipeLogic; invoke it when present.
+        try {
+            workable.getClass().getMethod("clearInventoryRecipeCache").invoke(workable);
+        } catch (ReflectiveOperationException | RuntimeException ignored) {
+            // Non-GTLite recipe logic without SingletonDualInputAdapter.
+        }
+        // Also reset GTCEu AbstractRecipeLogic / MultiblockRecipeLogic input-invalidation state so a
+        // shared controller whose previous scan marked invalidInputsForRecipes=true or cached an
+        // invalidated distinct bus reliably re-checks on its next tick.
+        writeBooleanField(workable, "invalidInputsForRecipes", false);
+        Object invalidated = readField(workable, "invalidatedInputList");
+        if (invalidated instanceof List<?> list) {
+            try {
+                list.clear();
+            } catch (RuntimeException ignored) {
+                // Ignore unmodifiable lists.
+            }
+        }
+        if (!callBooleanOrDefault(workable, "isActive", true)) {
+            writeField(workable, "previousRecipe", null);
+        }
+    }
+
+    private static void writeBooleanField(Object target, String name, boolean value) {
+        for (Class<?> type = target.getClass(); type != null && type != Object.class; type = type.getSuperclass()) {
+            try {
+                Field field = type.getDeclaredField(name);
+                field.setAccessible(true);
+                field.setBoolean(target, value);
+                return;
+            } catch (ReflectiveOperationException | RuntimeException ignored) {
+                // Keep searching superclasses.
+            }
+        }
+    }
+
+    private static void writeField(Object target, String name, Object value) {
+        for (Class<?> type = target.getClass(); type != null && type != Object.class; type = type.getSuperclass()) {
+            try {
+                Field field = type.getDeclaredField(name);
+                field.setAccessible(true);
+                field.set(target, value);
+                return;
+            } catch (ReflectiveOperationException | RuntimeException ignored) {
+                // Keep searching superclasses.
+            }
         }
     }
 

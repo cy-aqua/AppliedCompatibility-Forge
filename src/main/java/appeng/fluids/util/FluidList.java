@@ -18,16 +18,25 @@ public class FluidList implements IItemList<IAEFluidStack> {
 
     @Override
     public void addStorage(final IAEFluidStack option) {
+        if (option == null) {
+            return;
+        }
         getOrCreate(option).incStackSize(option.getStackSize());
     }
 
     @Override
     public void addCrafting(final IAEFluidStack option) {
+        if (option == null) {
+            return;
+        }
         getOrCreate(option).setCraftable(true);
     }
 
     @Override
     public void addRequestable(final IAEFluidStack option) {
+        if (option == null) {
+            return;
+        }
         getOrCreate(option).incCountRequestable(option.getStackSize());
     }
 
@@ -52,6 +61,9 @@ public class FluidList implements IItemList<IAEFluidStack> {
 
     @Override
     public void add(final IAEFluidStack option) {
+        if (option == null) {
+            return;
+        }
         getOrCreate(option).add(option);
     }
 
@@ -79,24 +91,21 @@ public class FluidList implements IItemList<IAEFluidStack> {
 
     @Override
     public boolean isEmpty() {
-        return this.records.isEmpty();
+        return !iterator().hasNext();
     }
 
     @Override
     public @NonNull Iterator<IAEFluidStack> iterator() {
-        return this.records.values().iterator();
+        return new MeaningfulFluidIterator(this.records.values().iterator());
     }
 
     private IAEFluidStack getOrCreate(final IAEFluidStack option) {
-        if (option == null) {
-            throw new IllegalArgumentException("Cannot add a null fluid stack");
-        }
         final IAEFluidStack existing = this.records.get(option);
         if (existing != null) {
             return existing;
         }
         final IAEFluidStack empty = option.empty();
-        this.records.put(option, empty);
+        this.records.put(empty, empty);
         return empty;
     }
 }

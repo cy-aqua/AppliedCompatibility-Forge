@@ -70,10 +70,13 @@ public class AEFluidStack implements IAEFluidStack {
     }
 
     public static AEFluidStack fromFluidStack(final FluidStack stack) {
-        if (stack == null || stack.getFluid() == null || stack.amount <= 0) {
+        if (stack == null || stack.getFluid() == null || stack.amount < 0) {
             return null;
         }
-        final AEFluidKey key = AEFluidKey.of(stack);
+        final FluidStack keySource = stack.amount > 0
+            ? stack
+            : new FluidStack(stack.getFluid(), 1, stack.tag);
+        final AEFluidKey key = AEFluidKey.of(keySource);
         if (key == null) {
             return null;
         }
@@ -204,9 +207,6 @@ public class AEFluidStack implements IAEFluidStack {
 
     @Override
     public boolean fuzzyComparison(final IAEFluidStack stack, final FuzzyMode mode) {
-        if (stack instanceof AEFluidStack other) {
-            return Objects.equals(this.key, other.key);
-        }
         return stack != null && Objects.equals(getFluid(), stack.getFluid());
     }
 

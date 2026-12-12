@@ -170,16 +170,25 @@ public class ApiStorage implements IStorageHelper {
 
         @Override
         public void addStorage(final T option) {
+            if (option == null) {
+                return;
+            }
             getOrCreate(option).incStackSize(option.getStackSize());
         }
 
         @Override
         public void addCrafting(final T option) {
+            if (option == null) {
+                return;
+            }
             getOrCreate(option).setCraftable(true);
         }
 
         @Override
         public void addRequestable(final T option) {
+            if (option == null) {
+                return;
+            }
             getOrCreate(option).incCountRequestable(option.getStackSize());
         }
 
@@ -204,6 +213,9 @@ public class ApiStorage implements IStorageHelper {
 
         @Override
         public void add(final T option) {
+            if (option == null) {
+                return;
+            }
             getOrCreate(option).add(option);
         }
 
@@ -228,24 +240,59 @@ public class ApiStorage implements IStorageHelper {
 
         @Override
         public boolean isEmpty() {
-            return this.records.isEmpty();
+            return !iterator().hasNext();
         }
 
         @Override
         public @NonNull Iterator<T> iterator() {
-            return this.records.values().iterator();
+            final Iterator<T> parent = this.records.values().iterator();
+            return new Iterator<T>() {
+                private T next;
+                private boolean hasLookahead;
+
+                @Override
+                public boolean hasNext() {
+                    if (this.hasLookahead) {
+                        return true;
+                    }
+                    while (parent.hasNext()) {
+                        final T candidate = parent.next();
+                        if (candidate != null && candidate.isMeaningful()) {
+                            this.next = candidate;
+                            this.hasLookahead = true;
+                            return true;
+                        }
+                        parent.remove();
+                    }
+                    this.next = null;
+                    return false;
+                }
+
+                @Override
+                public T next() {
+                    if (!hasNext()) {
+                        throw new java.util.NoSuchElementException();
+                    }
+                    final T result = this.next;
+                    this.next = null;
+                    this.hasLookahead = false;
+                    return result;
+                }
+
+                @Override
+                public void remove() {
+                    parent.remove();
+                }
+            };
         }
 
         private T getOrCreate(final T option) {
-            if (option == null) {
-                throw new IllegalArgumentException("Cannot add a null stack");
-            }
             final T existing = this.records.get(option);
             if (existing != null) {
                 return existing;
             }
             final T empty = option.empty();
-            this.records.put(option, empty);
+            this.records.put(empty, empty);
             return empty;
         }
     }

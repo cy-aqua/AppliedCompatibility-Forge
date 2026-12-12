@@ -18,16 +18,25 @@ public class ItemList implements IItemList<IAEItemStack> {
 
     @Override
     public void addStorage(final IAEItemStack option) {
+        if (option == null) {
+            return;
+        }
         getOrCreate(option).incStackSize(option.getStackSize());
     }
 
     @Override
     public void addCrafting(final IAEItemStack option) {
+        if (option == null) {
+            return;
+        }
         getOrCreate(option).setCraftable(true);
     }
 
     @Override
     public void addRequestable(final IAEItemStack option) {
+        if (option == null) {
+            return;
+        }
         getOrCreate(option).incCountRequestable(option.getStackSize());
     }
 
@@ -52,6 +61,9 @@ public class ItemList implements IItemList<IAEItemStack> {
 
     @Override
     public void add(final IAEItemStack option) {
+        if (option == null) {
+            return;
+        }
         getOrCreate(option).add(option);
     }
 
@@ -79,24 +91,21 @@ public class ItemList implements IItemList<IAEItemStack> {
 
     @Override
     public boolean isEmpty() {
-        return this.records.isEmpty();
+        return !iterator().hasNext();
     }
 
     @Override
     public @NonNull Iterator<IAEItemStack> iterator() {
-        return this.records.values().iterator();
+        return new MeaningfulItemIterator(this.records.values().iterator());
     }
 
     private IAEItemStack getOrCreate(final IAEItemStack option) {
-        if (option == null) {
-            throw new IllegalArgumentException("Cannot add a null item stack");
-        }
         final IAEItemStack existing = this.records.get(option);
         if (existing != null) {
             return existing;
         }
         final IAEItemStack empty = option.empty();
-        this.records.put(option, empty);
+        this.records.put(empty, empty);
         return empty;
     }
 }
