@@ -4,9 +4,6 @@
   "package": "github.formlessdragon.appcompat.mixin.gt",
   "compatibilityLevel": "JAVA_21",
   "mixins": [
-    "MixinStockingBusShare",
-    "MixinStockingHatchShare",
-    "MixinPatternInputHatchShare",
     "MixinStockingItemSlot",
     "MixinStockingFluidSlot",
     "MixinPatternInputHatchWake",
