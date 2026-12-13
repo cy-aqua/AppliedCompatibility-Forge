@@ -657,6 +657,7 @@ sourceSets {
         java.include 'github/formlessdragon/appcompat/bridge/gtceu/PatternHatchPatternContainerTest.java'
         java.include 'github/formlessdragon/appcompat/bridge/gtceu/StorageGridAlterationAndCellBridgeTest.java'
         java.include 'github/formlessdragon/appcompat/bridge/gtceu/QuantumStorageArrayPhase123Test.java'
+        java.include 'github/formlessdragon/appcompat/bridge/ymadditions/YmAdditionsGuardTest.java'
         compileClasspath += sourceSets.main.output + sourceSets.main.compileClasspath + configurations.testCompileClasspath
         runtimeClasspath += output + sourceSets.main.output + sourceSets.main.compileClasspath + configurations.testRuntimeClasspath
     }

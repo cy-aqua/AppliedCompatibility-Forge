@@ -82,6 +82,7 @@ public final class AppCompatMixinDecisions {
             case "crt" -> enableCrT && crTLoaded;
             case "recipehandler" -> recipehandlerLoaded;
             case "moremekasuitmodules" -> moreMekaSuitModulesLoaded;
+            case "ymadditions" -> isModLoaded("ymadditions");
             default -> true;
         };
     }

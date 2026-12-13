@@ -1,0 +1,15 @@
+{
+  "required": false,
+  "minVersion": "0.8",
+  "package": "github.formlessdragon.appcompat.mixin.ymadditions",
+  "plugin": "github.formlessdragon.appcompat.mixin.ymadditions.YmAdditionsMixinPlugin",
+  "compatibilityLevel": "JAVA_21",
+  "mixins": [
+    "MixinTileNetworkHub"
+  ],
+  "client": [
+    "MixinGuiNetworkHubCore"
+  ],
+  "server": [],
+  "setSourceFile": true
+}
