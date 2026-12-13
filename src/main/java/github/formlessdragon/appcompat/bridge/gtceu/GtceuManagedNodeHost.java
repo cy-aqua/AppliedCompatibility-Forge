@@ -89,13 +89,22 @@ public final class GtceuManagedNodeHost {
         if (tile == null || !tile.getClass().getName().equals("gregtech.api.metatileentity.MetaTileEntityHolder")) return;
         try {
             Object machine = tile.getClass().getMethod("getMetaTileEntity").invoke(tile);
-            if (machine instanceof appeng.api.networking.crafting.ICraftingProvider provider) {
-                this.node.addService(ae2.api.networking.crafting.ICraftingProvider.class,
-                    new LegacyCraftingProvider(this::world, provider));
-            }
+            if (machine == null) return;
+            this.registerMachineServices(tile, machine);
             this.craftingRegistered = true;
         } catch (ReflectiveOperationException failure) {
             throw new IllegalStateException("Cannot inspect GTCEu crafting provider", failure);
+        }
+    }
+
+    void registerMachineServices(final TileEntity tile, final Object machine) {
+        if (machine instanceof appeng.api.networking.crafting.ICraftingProvider provider) {
+            this.node.addService(ae2.api.networking.crafting.ICraftingProvider.class,
+                new LegacyCraftingProvider(this::world, provider));
+        }
+        if (GtceuPatternHatchContainer.isPatternInputHatch(machine)) {
+            this.node.addService(ae2.helpers.patternprovider.PatternContainer.class,
+                new GtceuPatternHatchContainer(this.node, tile, machine));
         }
     }
 
