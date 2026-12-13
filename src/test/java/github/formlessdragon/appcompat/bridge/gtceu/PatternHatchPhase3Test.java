@@ -1,5 +1,14 @@
 package github.formlessdragon.appcompat.bridge.gtceu;
 
+import com.cleanroommc.modularui.api.drawable.IDrawable;
+import com.cleanroommc.modularui.api.drawable.IKey;
+import com.cleanroommc.modularui.drawable.text.LangKey;
+import com.cleanroommc.modularui.drawable.text.RichText;
+import com.cleanroommc.modularui.screen.ModularPanel;
+import com.cleanroommc.modularui.screen.RichTooltip;
+import com.cleanroommc.modularui.value.BoolValue;
+import com.cleanroommc.modularui.widgets.ToggleButton;
+import com.cleanroommc.modularui.widgets.layout.Flow;
 import io.netty.buffer.Unpooled;
 import net.minecraft.init.Bootstrap;
 import net.minecraft.init.Items;
@@ -14,8 +23,12 @@ import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
+import java.io.InputStream;
+import java.lang.reflect.Field;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 
 /**
@@ -292,5 +305,88 @@ class PatternHatchPhase3Test {
         state.clear();
         Assertions.assertFalse(state.isActive());
         Assertions.assertEquals(0L, state.remainingMs(30_500L));
+    }
+
+    @Test
+    void workingPowerButtonReplacesOverlayAndTooltipWithoutBreakingWorkingSync() throws Exception {
+        AtomicBoolean working = new AtomicBoolean(true);
+        BoolValue.Dynamic workingValue = new BoolValue.Dynamic(working::get, working::set);
+        IDrawable legacyArrowOverlay = (ctx, x, y, w, h, theme) -> {
+        };
+        IDrawable powerOffOverlay = (ctx, x, y, w, h, theme) -> {
+        };
+        IDrawable powerOnOverlay = (ctx, x, y, w, h, theme) -> {
+        };
+
+        ToggleButton original = new ToggleButton()
+            .top(0)
+            .value(workingValue)
+            .overlay(legacyArrowOverlay)
+            .tooltipAutoUpdate(true)
+            .tooltipBuilder(t -> t.addLine(IKey.lang(workingValue.getBoolValue()
+                ? "gregtech.gui.item_auto_input.tooltip.enabled"
+                : "gregtech.gui.item_auto_input.tooltip.disabled")));
+
+        ModularPanel panel = ModularPanel.defaultPanel("test_pattern_hatch", 199, 208)
+            .child(Flow.column().pos(176, 26).width(18).height(72).child(original));
+
+        ToggleButton found = PatternHatchUiBuilder.findWorkingToggleButton(panel);
+        Assertions.assertSame(original, found);
+
+        PatternHatchUiBuilder.configureWorkingPowerButton(found, powerOffOverlay, powerOnOverlay);
+
+        // Underlying working value reference is completely untouched.
+        Assertions.assertSame(workingValue, found.getIntValue());
+
+        // Old item-output overlay is cleared; state 1 (enabled) shows powerOnOverlay (BUTTON_POWER[1]).
+        Assertions.assertSame(IDrawable.NONE, found.getOverlay());
+        Assertions.assertSame(powerOnOverlay, found.getCurrentOverlay(null));
+
+        RichTooltip tooltip = found.getTooltip();
+        Assertions.assertNotNull(tooltip);
+        tooltip.markDirty();
+        tooltip.buildTooltip();
+        List<String> enabledKeys = extractLangKeys((RichText) tooltip.getRichText());
+        Assertions.assertEquals(List.of(PatternHatchUiBuilder.LANG_WORKING_ENABLED), enabledKeys);
+
+        // Toggling flips the original working value and switches to powerOffOverlay (BUTTON_POWER[0]) + disabled tooltip.
+        found.next();
+        Assertions.assertFalse(working.get());
+        Assertions.assertFalse(found.isValueSelected());
+        Assertions.assertSame(powerOffOverlay, found.getCurrentOverlay(null));
+
+        tooltip.markDirty();
+        tooltip.buildTooltip();
+        List<String> disabledKeys = extractLangKeys((RichText) tooltip.getRichText());
+        Assertions.assertEquals(List.of(PatternHatchUiBuilder.LANG_WORKING_DISABLED), disabledKeys);
+
+        // Both en_us and zh_cn lang files define the new working-state tooltip keys.
+        assertLangHasKey("assets/appliedenergistics2/lang/en_us.lang", PatternHatchUiBuilder.LANG_WORKING_ENABLED);
+        assertLangHasKey("assets/appliedenergistics2/lang/en_us.lang", PatternHatchUiBuilder.LANG_WORKING_DISABLED);
+        assertLangHasKey("assets/appliedenergistics2/lang/zh_cn.lang", PatternHatchUiBuilder.LANG_WORKING_ENABLED);
+        assertLangHasKey("assets/appliedenergistics2/lang/zh_cn.lang", PatternHatchUiBuilder.LANG_WORKING_DISABLED);
+    }
+
+    private static List<String> extractLangKeys(RichText richText) throws Exception {
+        Field elementsField = RichText.class.getDeclaredField("elements");
+        elementsField.setAccessible(true);
+        List<?> elements = (List<?>) elementsField.get(richText);
+        List<String> keys = new ArrayList<>();
+        for (int i = 0; i < elements.size(); i++) {
+            Object el = elements.get(i);
+            if (el instanceof LangKey langKey) {
+                keys.add(langKey.getKeySupplier().get());
+            }
+        }
+        return keys;
+    }
+
+    private static void assertLangHasKey(String resourcePath, String key) throws Exception {
+        try (InputStream in = PatternHatchPhase3Test.class.getClassLoader().getResourceAsStream(resourcePath)) {
+            Assertions.assertNotNull(in, "Missing lang resource: " + resourcePath);
+            String content = new String(in.readAllBytes(), StandardCharsets.UTF_8);
+            Assertions.assertTrue(content.contains(key + "="),
+                "Missing key " + key + " in " + resourcePath);
+        }
     }
 }

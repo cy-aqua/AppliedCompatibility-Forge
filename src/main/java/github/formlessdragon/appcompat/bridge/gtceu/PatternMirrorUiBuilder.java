@@ -157,20 +157,24 @@ public final class PatternMirrorUiBuilder {
             .minRowHeight(18)
             .matrix(manualMatrix));
 
-        // Right column y=26: read-only working-enabled status indicator with 0x80404040 mask
+        // Right column y=26: read-only working-enabled power status indicator with 0x80404040 mask
         panel.child(new Widget<>()
             .pos(RIGHT_COLUMN_X, WORKING_INDICATOR_Y)
             .size(18, 18)
-            .background(GTGuiTextures.BUTTON)
+            .background(new DynamicDrawable(() -> workingSync.getBoolValue()
+                ? GTGuiTextures.SLOT
+                : GTGuiTextures.BUTTON))
             .overlay(new IDrawable[] {
-                GTGuiTextures.BUTTON_ITEM_OUTPUT,
+                new DynamicDrawable(() -> workingSync.getBoolValue()
+                    ? GTGuiTextures.BUTTON_POWER[1]
+                    : GTGuiTextures.BUTTON_POWER[0]),
                 PatternHatchGuiTextures.READONLY_SLOT_MASK
             })
             .tooltipAutoUpdate(true)
             .tooltipBuilder(tooltip -> {
                 tooltip.addLine(IKey.lang(workingSync.getBoolValue()
-                    ? "gregtech.universal.enabled"
-                    : "gregtech.universal.disabled"));
+                    ? PatternHatchUiBuilder.LANG_WORKING_ENABLED
+                    : PatternHatchUiBuilder.LANG_WORKING_DISABLED));
                 tooltip.addLine(IKey.lang("appcompat.pattern_hatch.mirror.readonly_tooltip")
                     .style(TextFormatting.GRAY));
             }));
