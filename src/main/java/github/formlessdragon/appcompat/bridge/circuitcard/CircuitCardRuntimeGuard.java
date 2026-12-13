@@ -61,6 +61,9 @@ public final class CircuitCardRuntimeGuard {
     private static volatile boolean circuitCardItemResolved;
     private static volatile Item cachedCircuitCardItem;
     private static volatile Predicate<AEKey> circuitKeyMatcherOverride;
+    private static volatile Predicate<IPatternDetails> isFilteredOverride;
+    private static volatile java.util.function.UnaryOperator<IPatternDetails> unwrapOverride;
+    private static volatile java.util.function.UnaryOperator<IPatternDetails> filterOverride;
     private static volatile boolean findCircuitReflectInit;
     private static volatile Method ae2gtaddonFindCircuitMethod;
     private static volatile Method ae2gtaddonFilterMethod;
@@ -312,6 +315,10 @@ public final class CircuitCardRuntimeGuard {
         if (patternDetails == null || isFilteredCircuitPattern(patternDetails)) {
             return patternDetails;
         }
+        final java.util.function.UnaryOperator<IPatternDetails> override = filterOverride;
+        if (override != null) {
+            return override.apply(patternDetails);
+        }
         if (findPatternCircuitConfiguration(patternDetails).isEmpty()) {
             return patternDetails;
         }
@@ -336,6 +343,10 @@ public final class CircuitCardRuntimeGuard {
         if (patternDetails == null) {
             return false;
         }
+        final Predicate<IPatternDetails> override = isFilteredOverride;
+        if (override != null) {
+            return override.test(patternDetails);
+        }
         if (patternDetails.getClass().getName()
             .equals("com.formlessDragon.ae2gtaddon.integration.gregtech.GregTechCircuitPatternDetails")) {
             return true;
@@ -359,6 +370,10 @@ public final class CircuitCardRuntimeGuard {
         if (patternDetails == null || !isFilteredCircuitPattern(patternDetails)) {
             return patternDetails;
         }
+        final java.util.function.UnaryOperator<IPatternDetails> override = unwrapOverride;
+        if (override != null) {
+            return override.apply(patternDetails);
+        }
         ensureAe2GtAddonPatternMethods();
         final Method m = ae2gtaddonUnwrapMethod;
         if (m == null) {
@@ -370,6 +385,29 @@ public final class CircuitCardRuntimeGuard {
         } catch (final Throwable ignored) {
             return patternDetails;
         }
+    }
+
+    /**
+     * Unwraps any {@link ae2.helpers.patternprovider.PseudoPatternDetails} layer nested inside a
+     * {@code GregTechCircuitPatternDetails} wrapper while <em>preserving</em> the circuit filter
+     * wrapper itself.
+     * <p>
+     * Stripping {@code GregTechCircuitPatternDetails} inside {@code PseudoPatternDetails.unwrap}
+     * causes {@code PatternProviderLogic} to pair the raw (unfiltered, length-N) pattern with a
+     * filtered (length-M &lt; N) {@code KeyCounter[]} {@code inputHolder} from
+     * {@code CraftingCpuLogic}, crashing {@code AEProcessingPattern.getInputPushMultiplier} with
+     * {@link ArrayIndexOutOfBoundsException}.
+     */
+    public static IPatternDetails unwrapPseudoPreservingCircuitFilter(final IPatternDetails details) {
+        if (details == null || !isFilteredCircuitPattern(details)) {
+            return details;
+        }
+        final IPatternDetails inner = unwrapCircuitPattern(details);
+        if (inner == details || !ae2.helpers.patternprovider.PseudoPatternDetails.isPseudo(inner)) {
+            return details;
+        }
+        final IPatternDetails pseudoUnwrapped = ae2.helpers.patternprovider.PseudoPatternDetails.unwrap(inner);
+        return filterIntegratedCircuits(pseudoUnwrapped);
     }
 
     /**
@@ -681,6 +719,15 @@ public final class CircuitCardRuntimeGuard {
         cachedCircuitCardItem = circuitCardItem;
         circuitCardItemResolved = circuitCardItem != null;
         circuitKeyMatcherOverride = circuitMatcher;
+    }
+
+    public static void setCircuitPatternAdapterOverridesForTesting(
+        @Nullable final Predicate<IPatternDetails> isFiltered,
+        @Nullable final java.util.function.UnaryOperator<IPatternDetails> unwrap,
+        @Nullable final java.util.function.UnaryOperator<IPatternDetails> filter) {
+        isFilteredOverride = isFiltered;
+        unwrapOverride = unwrap;
+        filterOverride = filter;
     }
 
     /**

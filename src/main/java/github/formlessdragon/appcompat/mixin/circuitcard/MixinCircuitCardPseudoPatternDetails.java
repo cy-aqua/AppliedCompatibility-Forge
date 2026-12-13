@@ -44,11 +44,7 @@ public abstract class MixinCircuitCardPseudoPatternDetails {
     private static void appcompat$unwrapFilteredPseudo(final IPatternDetails details,
                                                        final CallbackInfoReturnable<IPatternDetails> cir) {
         if (CircuitCardRuntimeGuard.isFilteredCircuitPattern(details)) {
-            final IPatternDetails unwrapped = CircuitCardRuntimeGuard.unwrapCircuitPattern(details);
-            if (unwrapped != details) {
-                final IPatternDetails pseudoUnwrapped = PseudoPatternDetails.unwrap(unwrapped);
-                cir.setReturnValue(CircuitCardRuntimeGuard.unwrapCircuitPattern(pseudoUnwrapped));
-            }
+            cir.setReturnValue(CircuitCardRuntimeGuard.unwrapPseudoPreservingCircuitFilter(details));
         }
     }
 }

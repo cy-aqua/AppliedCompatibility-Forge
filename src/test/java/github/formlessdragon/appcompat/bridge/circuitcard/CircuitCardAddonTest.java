@@ -625,6 +625,187 @@ class CircuitCardAddonTest {
         assertFalse(CircuitCardExecutionContext.isCircuitControlActive());
     }
 
+    @Test
+    void unwrapPseudoPreservesCircuitFilterAndAvoids3To2ArrayIndexOutOfBounds() throws Exception {
+        final FakeKey itemA = new FakeKey("gt:iron_ingot");
+        final FakeKey itemB = new FakeKey("gt:redstone");
+        final FakeKey circuit5 = new FakeKey("gt:circuit_5");
+        CircuitCardRuntimeGuard.setTestOverrides(null, key -> key.equals(circuit5));
+
+        final ae2.api.crafting.IPatternDetails raw3 = new Fake3InputPattern(itemA, itemB, circuit5);
+        final ae2.api.crafting.IPatternDetails pseudoRaw3 = ae2.helpers.patternprovider.PseudoPatternDetails.wrap(raw3);
+
+        // Simulate GregTechCircuitPatternDetails (3 original inputs -> 2 filtered inputs, indices [0, 1]).
+        final FakeFilteredCircuitPattern filtered2 = new FakeFilteredCircuitPattern(raw3, circuit5);
+        final FakeFilteredCircuitPattern filteredPseudo2 = new FakeFilteredCircuitPattern(pseudoRaw3, circuit5);
+
+        CircuitCardRuntimeGuard.setCircuitPatternAdapterOverridesForTesting(
+            p -> p instanceof FakeFilteredCircuitPattern,
+            p -> p instanceof FakeFilteredCircuitPattern fp ? fp.delegate : p,
+            p -> p instanceof FakeFilteredCircuitPattern ? p : new FakeFilteredCircuitPattern(p, circuit5)
+        );
+        try {
+            // 1. Non-pseudo circuit-filtered pattern MUST stay wrapped (not stripped to raw 3-input pattern).
+            assertTrue(
+                CircuitCardRuntimeGuard.unwrapPseudoPreservingCircuitFilter(filtered2) == filtered2,
+                "PseudoPatternDetails.unwrap must preserve GregTechCircuitPatternDetails so inputHolder[2] matches filteredInputs[2]"
+            );
+
+            // 2. Pseudo-wrapped circuit-filtered pattern strips ONLY PseudoPatternDetails and keeps the 2-input filter.
+            final ae2.api.crafting.IPatternDetails unwrappedPseudo =
+                CircuitCardRuntimeGuard.unwrapPseudoPreservingCircuitFilter(filteredPseudo2);
+            assertTrue(CircuitCardRuntimeGuard.isFilteredCircuitPattern(unwrappedPseudo));
+            assertFalse(ae2.helpers.patternprovider.PseudoPatternDetails.isPseudo(
+                CircuitCardRuntimeGuard.unwrapCircuitPattern(unwrappedPseudo)
+            ));
+            assertEquals(2, unwrappedPseudo.getInputs().length);
+
+            // 3. PatternProviderLogic.patterns.contains(filtered2) still matches the raw 3-input pattern stored in patterns.
+            assertTrue(CircuitCardRuntimeGuard.containsPattern(List.of(raw3), filtered2));
+            assertTrue(CircuitCardRuntimeGuard.containsPattern(List.of(raw3), unwrappedPseudo));
+
+            // 4. Pushing a length-2 inputHolder (2x craft) through the preserved 3->2 filtered pattern succeeds
+            //    without ArrayIndexOutOfBoundsException and pushes ONLY non-circuit inputs.
+            final KeyCounter cA = new KeyCounter();
+            cA.add(itemA, 4L);
+            final KeyCounter cB = new KeyCounter();
+            cB.add(itemB, 2L);
+            final KeyCounter[] filteredHolder = new KeyCounter[] { cA, cB };
+
+            assertEquals(2L, CircuitCardAbiBridge.getInputPushMultiplier(filteredHolder, filtered2.getInputs()));
+            // Defensive bounds check: shorter inputHolder must not throw AIOOBE.
+            assertEquals(0L, CircuitCardAbiBridge.getInputPushMultiplier(filteredHolder, raw3.getInputs()));
+
+            final Map<AEKey, Long> pushed = new HashMap<>();
+            filtered2.pushInputsToExternalInventory(filteredHolder, (k, amt) ->
+                pushed.put(k, pushed.getOrDefault(k, 0L) + amt)
+            );
+            assertEquals(2, pushed.size());
+            assertEquals(4L, pushed.get(itemA));
+            assertEquals(2L, pushed.get(itemB));
+            assertFalse(pushed.containsKey(circuit5));
+        } finally {
+            CircuitCardRuntimeGuard.setCircuitPatternAdapterOverridesForTesting(null, null, null);
+        }
+    }
+
+    private static final class FakeInput implements IPatternDetails.IInput {
+        private final ae2.api.stacks.GenericStack[] possible;
+        private final long multiplier;
+
+        private FakeInput(final AEKey key, final long amount) {
+            this.possible = new ae2.api.stacks.GenericStack[] { new ae2.api.stacks.GenericStack(key, 1L) };
+            this.multiplier = amount;
+        }
+
+        @Override
+        public ae2.api.stacks.GenericStack[] possibleInputs() {
+            return this.possible;
+        }
+
+        @Override
+        public long getMultiplier() {
+            return this.multiplier;
+        }
+
+        @Override
+        public boolean isValid(final AEKey input, final World level) {
+            return this.possible[0].what().equals(input);
+        }
+
+        @Override
+        public AEKey getRemainingKey(final AEKey template) {
+            return null;
+        }
+    }
+
+    private static final class Fake3InputPattern implements IPatternDetails {
+        private final IInput[] inputs;
+
+        private Fake3InputPattern(final AEKey a, final AEKey b, final AEKey circuit) {
+            this.inputs = new IInput[] {
+                new FakeInput(a, 2L),
+                new FakeInput(b, 1L),
+                new FakeInput(circuit, 1L)
+            };
+        }
+
+        @Override
+        public ae2.api.stacks.AEItemKey getDefinition() {
+            return null;
+        }
+
+        @Override
+        public IInput[] getInputs() {
+            return this.inputs;
+        }
+
+        @Override
+        public List<ae2.api.stacks.GenericStack> getOutputs() {
+            return List.of();
+        }
+
+        @Override
+        public void pushInputsToExternalInventory(final KeyCounter[] inputHolder, final PatternInputSink sink) {
+            // Mirrors AEProcessingPattern.getInputPushMultiplier indexing inputHolder[0..inputs.length-1].
+            if (inputHolder.length < this.inputs.length) {
+                throw new ArrayIndexOutOfBoundsException("Index " + inputHolder.length + " out of bounds for length " + inputHolder.length);
+            }
+            for (int i = 0; i < this.inputs.length; i++) {
+                inputHolder[i].forEach((k, amt) -> sink.pushInput(k, amt));
+            }
+        }
+    }
+
+    private static final class FakeFilteredCircuitPattern implements IPatternDetails {
+        final IPatternDetails delegate;
+        private final AEKey circuitKey;
+        private final IInput[] filteredInputs;
+
+        private FakeFilteredCircuitPattern(final IPatternDetails delegate, final AEKey circuitKey) {
+            this.delegate = delegate;
+            this.circuitKey = circuitKey;
+            final IInput[] orig = delegate.getInputs();
+            final List<IInput> kept = new ArrayList<>();
+            for (int i = 0; i < orig.length; i++) {
+                if (!orig[i].possibleInputs()[0].what().equals(circuitKey)) {
+                    kept.add(orig[i]);
+                }
+            }
+            this.filteredInputs = kept.toArray(new IInput[0]);
+        }
+
+        @Override
+        public ae2.api.stacks.AEItemKey getDefinition() {
+            return this.delegate.getDefinition();
+        }
+
+        @Override
+        public IInput[] getInputs() {
+            return this.filteredInputs;
+        }
+
+        @Override
+        public List<ae2.api.stacks.GenericStack> getOutputs() {
+            return this.delegate.getOutputs();
+        }
+
+        @Override
+        public void pushInputsToExternalInventory(final KeyCounter[] inputHolder, final PatternInputSink sink) {
+            final long mult = CircuitCardAbiBridge.getInputPushMultiplier(inputHolder, this.filteredInputs);
+            final KeyCounter[] expanded = new KeyCounter[this.delegate.getInputs().length];
+            expanded[0] = CircuitCardAbiBridge.filterInputCounter(inputHolder[0]);
+            expanded[1] = CircuitCardAbiBridge.filterInputCounter(inputHolder[1]);
+            expanded[2] = new KeyCounter();
+            expanded[2].add(this.circuitKey, mult);
+            this.delegate.pushInputsToExternalInventory(expanded, (k, amt) -> {
+                if (!CircuitCardRuntimeGuard.isIntegratedCircuitKey(k)) {
+                    sink.pushInput(k, amt);
+                }
+            });
+        }
+    }
+
     private static boolean hasMethodPrefix(final Map<String, Integer> invokes, final String methodSig) {
         final String prefix = methodSig + "->";
         for (final String key : invokes.keySet()) {
