@@ -1,3 +1,5 @@
+**English** | [简体中文](README_zh.md)
+
 # AppliedCompatibility (Forge Edition)
 
 > **Fork Notice:** This repository (`cy-aqua/AppliedCompatibility-Forge`) is a **Minecraft 1.12.2 Forge + GameFixerUpper (Java 21)** adaptation fork based on [FormlessDragon/AppliedCompatibility](https://github.com/FormlessDragon/AppliedCompatibility), licensed under **LGPL-3.0** (see [LICENSE](LICENSE) and [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)).
