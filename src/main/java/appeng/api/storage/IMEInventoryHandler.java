@@ -16,4 +16,8 @@ public interface IMEInventoryHandler<T extends IAEStack<T>> extends IMEInventory
     int getSlot();
 
     boolean validForPass(int i);
+
+    default boolean isSticky() {
+        return false;
+    }
 }

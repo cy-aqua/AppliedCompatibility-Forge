@@ -2,6 +2,7 @@ package github.formlessdragon.appcompat.bridge.gtceu;
 
 import ae2.api.networking.energy.IEnergyService;
 import ae2.api.networking.storage.IStorageService;
+import appeng.api.networking.security.IActionSource;
 import appeng.api.networking.storage.IStorageGrid;
 import appeng.api.storage.IMEMonitor;
 import appeng.api.storage.IStorageChannel;
@@ -19,6 +20,12 @@ public final class GtceuStorageGridAdapter implements IStorageGrid {
         @Override
         public <T extends IAEStack<T>> IMEMonitor<T> getInventory(final IStorageChannel<T> channel) {
             return null;
+        }
+
+        @Override
+        public <T extends IAEStack<T>> void postAlterationOfStoredItems(final IStorageChannel<T> chan,
+                                                                        final Iterable<T> input,
+                                                                        final IActionSource src) {
         }
     };
 
@@ -45,6 +52,7 @@ public final class GtceuStorageGridAdapter implements IStorageGrid {
     private static <T extends Throwable> T sneakyThrow(final Throwable throwable) throws T {
         throw (T) throwable;
     }
+
     public static IStorageGrid offline() {
         return OFFLINE;
     }
@@ -52,5 +60,26 @@ public final class GtceuStorageGridAdapter implements IStorageGrid {
     @Override
     public <T extends IAEStack<T>> IMEMonitor<T> getInventory(final IStorageChannel<T> channel) {
         return new GtceuMEMonitorAdapter<>(channel, this.storage, this.energy);
+    }
+
+    @Override
+    public <T extends IAEStack<T>> void postAlterationOfStoredItems(final IStorageChannel<T> chan,
+                                                                    final Iterable<T> input,
+                                                                    final IActionSource src) {
+        if (this.storage == null || input == null) {
+            return;
+        }
+        boolean hasAnyChange = false;
+        for (final T stack : input) {
+            if (stack != null) {
+                hasAnyChange = true;
+                break;
+            }
+        }
+        if (hasAnyChange) {
+            // Supergiant's StorageService coalesces invalidateCache() into one end-of-tick rebuild
+            // and publishes exact per-key diffs to all connected terminals and storage watchers.
+            this.storage.invalidateCache();
+        }
     }
 }

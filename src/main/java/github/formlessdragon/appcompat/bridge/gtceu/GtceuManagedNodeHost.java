@@ -102,6 +102,10 @@ public final class GtceuManagedNodeHost {
             this.node.addService(ae2.api.networking.crafting.ICraftingProvider.class,
                 new LegacyCraftingProvider(this::world, provider));
         }
+        if (machine instanceof appeng.api.storage.ICellProvider cellProvider) {
+            this.node.addService(ae2.api.storage.IStorageProvider.class,
+                new LegacyStorageProvider(cellProvider, machine.getClass().getSimpleName()));
+        }
         if (GtceuPatternHatchContainer.isPatternInputHatch(machine)) {
             this.node.addService(ae2.helpers.patternprovider.PatternContainer.class,
                 new GtceuPatternHatchContainer(this.node, tile, machine));
