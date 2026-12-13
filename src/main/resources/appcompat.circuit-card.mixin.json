@@ -9,11 +9,18 @@
     "MixinCircuitConfiguredCraftingMachine",
     "MixinCircuitConfiguredExternalTarget",
     "MixinCircuitCardPatternProviderLogic",
-    "MixinCircuitCardPatternProviderP2PTunnelPart"
+    "MixinCircuitCardPatternProviderP2PTunnelPart",
+    "MixinCircuitCardPseudoPatternDetails",
+    "MixinCircuitCardAEProcessingPattern",
+    "MixinGregTechCircuitPatternDetails",
+    "MixinCircuitCardExtendedEncodingTermPart",
+    "MixinCircuitCardExtendedProviderSelectionBridge",
+    "MixinCircuitCardContainerExtendedEncodingTerm"
   ],
   "client": [
     "MixinCircuitCardProcessingEncodingPanel",
-    "MixinCircuitCardExtendedProcessingEncodingPanel"
+    "MixinCircuitCardExtendedProcessingEncodingPanel",
+    "MixinCircuitCardHeiPatternInputFilterHandler"
   ],
   "server": [],
   "setSourceFile": true

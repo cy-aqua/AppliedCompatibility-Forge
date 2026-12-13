@@ -1,9 +1,11 @@
 package github.formlessdragon.appcompat;
 
+import github.formlessdragon.appcompat.asm.YmAdditionsBootstrapCompat;
 import net.minecraftforge.fml.relauncher.IFMLLoadingPlugin;
 import org.jetbrains.annotations.Nullable;
 import zone.rong.mixinbooter.IEarlyMixinLoader;
 
+import java.io.File;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
@@ -18,6 +20,8 @@ public class AppCompatLoadingPlugin implements IFMLLoadingPlugin, IEarlyMixinLoa
     static final String MIXIN_CONFIG = "appcompat.mixin.json";
     /** GT classes are already loaded by the time the early pass runs, so those mixins go late. */
     static final String GTCEU_MIXIN_CONFIG = "appcompat.gtceu.mixin.json";
+    static final String YMA_CLASS_VERSION_TRANSFORMER =
+        "github.formlessdragon.appcompat.asm.YmAdditionsClassVersionTransformer";
 
     @Override
     public List<String> getMixinConfigs() {
@@ -26,7 +30,7 @@ public class AppCompatLoadingPlugin implements IFMLLoadingPlugin, IEarlyMixinLoa
 
     @Override
     public @Nullable String[] getASMTransformerClass() {
-        return new String[0];
+        return new String[] { YMA_CLASS_VERSION_TRANSFORMER };
     }
 
     @Override
@@ -41,6 +45,9 @@ public class AppCompatLoadingPlugin implements IFMLLoadingPlugin, IEarlyMixinLoa
 
     @Override
     public void injectData(Map<String, Object> map) {
+        final Object locObj = map != null ? map.get("mcLocation") : null;
+        final File mcLocation = locObj instanceof File f ? f : null;
+        YmAdditionsBootstrapCompat.unignoreYmAdditionsModFiles(mcLocation);
     }
 
     @Override

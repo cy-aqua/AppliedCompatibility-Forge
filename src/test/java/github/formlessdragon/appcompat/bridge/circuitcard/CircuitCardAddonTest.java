@@ -126,9 +126,9 @@ class CircuitCardAddonTest {
                 root.get("plugin").getAsString()
             );
             final JsonArray mixins = root.getAsJsonArray("mixins");
-            assertEquals(5, mixins.size());
+            assertEquals(11, mixins.size());
             final JsonArray client = root.getAsJsonArray("client");
-            assertEquals(2, client.size());
+            assertEquals(3, client.size());
         }
     }
 
@@ -499,7 +499,140 @@ class CircuitCardAddonTest {
                 "Lcom/formlessDragon/ae2gtaddon/integration/hei/ProcessingPatternCircuitImportMode;",
                 normalMixinFields.get("ae2gtaddon$importMode")
             );
+
+            final Map<String, String> termFields = new HashMap<>();
+            final Map<String, Integer> termInvokes = new HashMap<>();
+            inspectClass(
+                jf,
+                "com/formlessDragon/ae2gtaddon/parts/ExtendedEncodingTermPart.class",
+                termFields,
+                termInvokes
+            );
+            assertEquals(1, termInvokes.getOrDefault(
+                "openEncodingTermGui(Lnet/minecraft/entity/player/EntityPlayer;Z)V->ae2/api/util/DimensionalBlockPos.getPos()Lnet/minecraft/util/math/BlockPos;",
+                0
+            ));
+
+            final Map<String, String> bridgeFields = new HashMap<>();
+            final Map<String, Integer> bridgeInvokes = new HashMap<>();
+            inspectClass(
+                jf,
+                "ae2/container/me/patternencode/ExtendedProviderSelectionBridge.class",
+                bridgeFields,
+                bridgeInvokes
+            );
+            assertEquals(1, bridgeInvokes.getOrDefault(
+                "getDirectoryRevision()J->ae2/container/me/patternencode/ProviderSelectionSession.getDirectoryRevision()J",
+                0
+            ));
+
+            final Map<String, String> containerFields = new HashMap<>();
+            final Map<String, Integer> containerInvokes = new HashMap<>();
+            inspectClass(
+                jf,
+                "com/formlessDragon/ae2gtaddon/container/ContainerExtendedEncodingTerm.class",
+                containerFields,
+                containerInvokes
+            );
+            assertEquals(1, containerInvokes.getOrDefault(
+                "consumeBlankPatternForEncoding()Z->ae2/container/implementations/PatternModifierPanel.consumeBlankPattern()Z",
+                0
+            ));
+            assertTrue(containerFields.containsKey("extendedMode"));
+            assertTrue(containerFields.containsKey("clientExtendedMode"));
+
+            final Map<String, String> detailsFields = new HashMap<>();
+            final Map<String, Integer> detailsInvokes = new HashMap<>();
+            inspectClass(
+                jf,
+                "com/formlessDragon/ae2gtaddon/integration/gregtech/GregTechCircuitPatternDetails.class",
+                detailsFields,
+                detailsInvokes
+            );
+            assertTrue(hasMethodPrefix(detailsInvokes, "filterInputHolder([Lae2/api/stacks/KeyCounter;)[Lae2/api/stacks/KeyCounter;"));
+            assertTrue(hasMethodPrefix(detailsInvokes, "filterInputCounter(Lae2/api/stacks/KeyCounter;)Lae2/api/stacks/KeyCounter;"));
+            assertTrue(hasMethodPrefix(detailsInvokes, "getInputPushMultiplier([Lae2/api/stacks/KeyCounter;[Lae2/api/crafting/IPatternDetails$IInput;)J"));
+
+            final Map<String, String> heiFields = new HashMap<>();
+            final Map<String, Integer> heiInvokes = new HashMap<>();
+            inspectClass(
+                jf,
+                "com/formlessDragon/ae2gtaddon/client/handler/HeiPatternInputFilterHandler.class",
+                heiFields,
+                heiInvokes
+            );
+            assertTrue(hasMethodPrefix(heiInvokes, "onPatternRecipeTransfer(Lae2/api/client/PatternRecipeTransferEvent;)V"));
         }
+    }
+
+    @Test
+    void abiBridgeAndUnifiedCircuitControlHandleFastutilFilteringAndConfiguredPush() throws Exception {
+        final FakeKey circuitKey = new FakeKey("gt:circuit_5");
+        final FakeKey dustKey = new FakeKey("gt:copper_dust");
+        CircuitCardRuntimeGuard.setTestOverrides(null, key -> key.equals(circuitKey));
+
+        // 1. KeyCounter filtering via forEach avoids unrelocated fastutil Object2LongMap$Entry cast.
+        final KeyCounter counter = new KeyCounter();
+        counter.add(circuitKey, 1L);
+        counter.add(dustKey, 16L);
+        final KeyCounter[] filteredHolder = CircuitCardAbiBridge.filterInputHolder(new KeyCounter[] { counter });
+        assertEquals(1, filteredHolder.length);
+        assertEquals(0L, filteredHolder[0].get(circuitKey));
+        assertEquals(16L, filteredHolder[0].get(dustKey));
+
+        // 2. ProviderSelectionSession.directoryRevision reflection works against real Supergiant class.
+        final Field unsafeField = Unsafe.class.getDeclaredField("theUnsafe");
+        unsafeField.setAccessible(true);
+        final Unsafe unsafe = (Unsafe) unsafeField.get(null);
+        final ae2.container.me.patternencode.ProviderSelectionSession session =
+            (ae2.container.me.patternencode.ProviderSelectionSession) unsafe.allocateInstance(
+                ae2.container.me.patternencode.ProviderSelectionSession.class
+            );
+        final Field revField = ae2.container.me.patternencode.ProviderSelectionSession.class
+            .getDeclaredField("directoryRevision");
+        revField.setAccessible(true);
+        revField.setLong(session, 42L);
+        assertEquals(42L, CircuitCardAbiBridge.getDirectoryRevision(session));
+
+        // 3. Unified CircuitCardExecutionContext tracks both circuit 0..32 and NO_CONFIG (-1).
+        final CircuitCardExecutionContext.Frame f5 = CircuitCardExecutionContext.push(true, true, 5);
+        assertTrue(CircuitCardExecutionContext.isCircuitControlActive());
+        assertEquals(5, CircuitCardExecutionContext.getDesiredCircuitConfig());
+        assertFalse(CircuitCardExecutionContext.isResetToNoCircuitActive());
+
+        final List<String> events = new ArrayList<>();
+        final RecordingGhostTarget ghost = new RecordingGhostTarget(2, events);
+        final RecordingExternalDelegate extDelegate = new RecordingExternalDelegate(events);
+        final PatternProviderTarget configured = CircuitCardRuntimeGuard.wrapConfiguredExternalTarget(
+            extDelegate, ghost, CircuitCardExecutionContext.getDesiredCircuitConfig()
+        );
+        // SIMULATE must never mutate ghost circuit.
+        extDelegate.nextInsertReturn = 8L;
+        assertEquals(8L, configured.insert(dustKey, 8L, Actionable.SIMULATE));
+        assertEquals(2, ghost.config);
+        // MODULATE returning 0 must roll back circuit 5 -> 2.
+        extDelegate.nextInsertReturn = 0L;
+        assertEquals(0L, configured.insert(dustKey, 8L, Actionable.MODULATE));
+        assertEquals(2, ghost.config);
+        // MODULATE accepting items sets circuit 5 BEFORE inserting.
+        events.clear();
+        extDelegate.nextInsertReturn = 8L;
+        assertEquals(8L, configured.insert(dustKey, 8L, Actionable.MODULATE));
+        assertEquals(5, ghost.config);
+        assertEquals(List.of("setCircuit:5", "insert:MODULATE:gt:copper_dust"), events);
+
+        CircuitCardExecutionContext.pop(f5);
+        assertFalse(CircuitCardExecutionContext.isCircuitControlActive());
+    }
+
+    private static boolean hasMethodPrefix(final Map<String, Integer> invokes, final String methodSig) {
+        final String prefix = methodSig + "->";
+        for (final String key : invokes.keySet()) {
+            if (key.startsWith(prefix)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static ToggleButton createHeadlessToggleButton(final Icon on, final Icon off,

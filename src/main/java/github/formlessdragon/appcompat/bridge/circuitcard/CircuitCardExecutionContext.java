@@ -10,9 +10,11 @@ import java.util.OptionalInt;
  * <p>
  * Tracks:
  * <ul>
- *     <li>Whether the active {@code PatternProviderLogic} push/probe has a circuit card installed
- *     and is pushing a pattern <em>without</em> any programmed circuit (so the target ghost slot
- *     must be reset to {@code GhostCircuitItemStackHandler.NO_CONFIG (-1)} on real push).</li>
+ *     <li>Whether the active {@code PatternProviderLogic} push/probe has {@code ae2gtaddon:circuit_card}
+ *     installed and what ghost circuit configuration should be applied on real push:
+ *     {@code >= 0} for a pattern containing a programmed circuit ({@code 0..32}), or
+ *     {@link CircuitCardRuntimeGuard#NO_CIRCUIT_SENTINEL} ({@code -1}) for a pattern without any
+ *     programmed circuit.</li>
  *     <li>Which external target wrapper instances have already committed their ghost circuit for
  *     the current push (identity-keyed to avoid Java {@code record} value-equality collisions and
  *     avoid adding synthetic instance fields to {@code record} classes).</li>
@@ -23,16 +25,29 @@ public final class CircuitCardExecutionContext {
 
     public static final class Frame {
         private final Frame previous;
-        private final boolean resetToNoCircuit;
+        private final boolean circuitControlActive;
+        private final int desiredCircuitConfig;
         private IdentityHashMap<Object, Boolean> appliedExternalTargets;
 
-        private Frame(@Nullable final Frame previous, final boolean resetToNoCircuit) {
+        private Frame(@Nullable final Frame previous,
+                      final boolean circuitControlActive,
+                      final int desiredCircuitConfig) {
             this.previous = previous;
-            this.resetToNoCircuit = resetToNoCircuit;
+            this.circuitControlActive = circuitControlActive;
+            this.desiredCircuitConfig = desiredCircuitConfig;
+        }
+
+        public boolean isCircuitControlActive() {
+            return this.circuitControlActive;
+        }
+
+        public int getDesiredCircuitConfig() {
+            return this.desiredCircuitConfig;
         }
 
         public boolean isResetToNoCircuit() {
-            return this.resetToNoCircuit;
+            return this.circuitControlActive
+                && this.desiredCircuitConfig == CircuitCardRuntimeGuard.NO_CIRCUIT_SENTINEL;
         }
 
         public boolean isExternalTargetApplied(final Object wrapperInstance) {
@@ -54,17 +69,28 @@ public final class CircuitCardExecutionContext {
     }
 
     /**
-     * Pushes a frame for a top-level or nested push/probe call.
-     *
-     * @param topLevel         {@code true} for outermost {@code PatternProviderLogic} entry points
-     *                         (clears any stale leaked frame from an earlier uncaught exception)
-     * @param resetToNoCircuit {@code true} when the provider has a circuit card and the pattern has
-     *                         no programmed circuit input
-     * @return the newly pushed frame, which must be passed to {@link #pop(Frame)}
+     * Legacy overload preserving compatibility with existing unit tests: activates no-circuit reset
+     * when {@code resetToNoCircuit} is {@code true}, otherwise disables circuit control for this frame.
      */
     public static Frame push(final boolean topLevel, final boolean resetToNoCircuit) {
+        return push(topLevel, resetToNoCircuit, CircuitCardRuntimeGuard.NO_CIRCUIT_SENTINEL);
+    }
+
+    /**
+     * Pushes a frame for a top-level or nested push/probe call.
+     *
+     * @param topLevel             {@code true} for outermost {@code PatternProviderLogic} entry points
+     *                             (clears any stale leaked frame from an earlier uncaught exception)
+     * @param circuitControlActive {@code true} when the provider has {@code ae2gtaddon:circuit_card}
+     * @param desiredCircuitConfig target ghost circuit ({@code 0..32} or
+     *                             {@link CircuitCardRuntimeGuard#NO_CIRCUIT_SENTINEL} {@code -1})
+     * @return the newly pushed frame, which must be passed to {@link #pop(Frame)}
+     */
+    public static Frame push(final boolean topLevel,
+                             final boolean circuitControlActive,
+                             final int desiredCircuitConfig) {
         final Frame prev = topLevel ? null : ACTIVE_FRAME.get();
-        final Frame next = new Frame(prev, resetToNoCircuit);
+        final Frame next = new Frame(prev, circuitControlActive, desiredCircuitConfig);
         ACTIVE_FRAME.set(next);
         return next;
     }
@@ -83,6 +109,18 @@ public final class CircuitCardExecutionContext {
     @Nullable
     public static Frame currentFrame() {
         return ACTIVE_FRAME.get();
+    }
+
+    public static boolean isCircuitControlActive() {
+        final Frame frame = ACTIVE_FRAME.get();
+        return frame != null && frame.isCircuitControlActive();
+    }
+
+    public static int getDesiredCircuitConfig() {
+        final Frame frame = ACTIVE_FRAME.get();
+        return frame != null && frame.isCircuitControlActive()
+            ? frame.getDesiredCircuitConfig()
+            : CircuitCardRuntimeGuard.NO_CIRCUIT_SENTINEL;
     }
 
     public static boolean isResetToNoCircuitActive() {

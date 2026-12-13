@@ -63,6 +63,11 @@ public final class CircuitCardRuntimeGuard {
     private static volatile Predicate<AEKey> circuitKeyMatcherOverride;
     private static volatile boolean findCircuitReflectInit;
     private static volatile Method ae2gtaddonFindCircuitMethod;
+    private static volatile Method ae2gtaddonFilterMethod;
+    private static volatile Method ae2gtaddonIsFilteredMethod;
+    private static volatile Method ae2gtaddonUnwrapMethod;
+    private static volatile Method ae2gtaddonSetActiveMethod;
+    private static volatile Method ae2gtaddonClearActiveMethod;
     private static volatile boolean pushTargetReflectInit;
     private static volatile Method pushTargetSetMachineTargetsMethod;
     private static volatile Method pushTargetSetExternalTargetsMethod;
@@ -299,12 +304,197 @@ public final class CircuitCardRuntimeGuard {
     }
 
     /**
+     * Wraps a pattern containing a GregTech integrated circuit using {@code ae2gtaddon}'s
+     * {@code GregTechCircuitPatternDetails.filterIntegratedCircuits}, stripping the circuit from
+     * crafting plans while preserving its configuration for push time.
+     */
+    public static IPatternDetails filterIntegratedCircuits(final IPatternDetails patternDetails) {
+        if (patternDetails == null || isFilteredCircuitPattern(patternDetails)) {
+            return patternDetails;
+        }
+        if (findPatternCircuitConfiguration(patternDetails).isEmpty()) {
+            return patternDetails;
+        }
+        ensureAe2GtAddonPatternMethods();
+        final Method m = ae2gtaddonFilterMethod;
+        if (m == null) {
+            return patternDetails;
+        }
+        try {
+            final Object res = m.invoke(null, patternDetails);
+            return res instanceof IPatternDetails wrapped ? wrapped : patternDetails;
+        } catch (final Throwable t) {
+            AppliedCompatibility.LOGGER.warn("Failed invoking GregTechCircuitPatternDetails.filterIntegratedCircuits", t);
+            return patternDetails;
+        }
+    }
+
+    /**
+     * Returns whether {@code patternDetails} is wrapped in {@code GregTechCircuitPatternDetails}.
+     */
+    public static boolean isFilteredCircuitPattern(@Nullable final IPatternDetails patternDetails) {
+        if (patternDetails == null) {
+            return false;
+        }
+        if (patternDetails.getClass().getName()
+            .equals("com.formlessDragon.ae2gtaddon.integration.gregtech.GregTechCircuitPatternDetails")) {
+            return true;
+        }
+        ensureAe2GtAddonPatternMethods();
+        final Method m = ae2gtaddonIsFilteredMethod;
+        if (m == null) {
+            return false;
+        }
+        try {
+            return Boolean.TRUE.equals(m.invoke(null, patternDetails));
+        } catch (final Throwable ignored) {
+            return false;
+        }
+    }
+
+    /**
+     * Unwraps a {@code GregTechCircuitPatternDetails} wrapper back to its underlying pattern.
+     */
+    public static IPatternDetails unwrapCircuitPattern(final IPatternDetails patternDetails) {
+        if (patternDetails == null || !isFilteredCircuitPattern(patternDetails)) {
+            return patternDetails;
+        }
+        ensureAe2GtAddonPatternMethods();
+        final Method m = ae2gtaddonUnwrapMethod;
+        if (m == null) {
+            return patternDetails;
+        }
+        try {
+            final Object res = m.invoke(null, patternDetails);
+            return res instanceof IPatternDetails unwrapped ? unwrapped : patternDetails;
+        } catch (final Throwable ignored) {
+            return patternDetails;
+        }
+    }
+
+    /**
+     * Matches {@code candidate} against {@code patterns}, unwrapping {@code GregTechCircuitPatternDetails}
+     * and {@link ae2.helpers.patternprovider.PseudoPatternDetails} layers so filtered patterns exposed
+     * by {@code getAvailablePatterns()} match the raw patterns stored in {@code PatternProviderLogic.patterns}.
+     */
+    public static boolean containsPattern(@Nullable final Iterable<? extends IPatternDetails> patterns,
+                                          @Nullable final Object candidate) {
+        if (patterns == null || candidate == null) {
+            return false;
+        }
+        final Object unwrappedCandidate = candidate instanceof IPatternDetails pd
+            ? unwrapAllLayers(pd)
+            : candidate;
+        for (final IPatternDetails existing : patterns) {
+            if (existing == null) {
+                continue;
+            }
+            if (existing.equals(candidate) || existing.equals(unwrappedCandidate)) {
+                return true;
+            }
+            final IPatternDetails unwrappedExisting = unwrapAllLayers(existing);
+            if (unwrappedExisting.equals(candidate) || unwrappedExisting.equals(unwrappedCandidate)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static IPatternDetails unwrapAllLayers(final IPatternDetails details) {
+        IPatternDetails current = details;
+        for (int depth = 0; depth < 8 && current != null; depth++) {
+            IPatternDetails next = current;
+            if (isFilteredCircuitPattern(next)) {
+                next = unwrapCircuitPattern(next);
+            }
+            if (ae2.helpers.patternprovider.PseudoPatternDetails.isPseudo(next)) {
+                next = ae2.helpers.patternprovider.PseudoPatternDetails.unwrap(next);
+            }
+            if (next == current) {
+                break;
+            }
+            current = next;
+        }
+        return current;
+    }
+
+    /**
+     * Mirrors {@code GregTechCircuitPatternDetails.setActiveCircuitConfiguration} /
+     * {@code clearActiveCircuitConfiguration} for interop with {@code ae2gtaddon} helpers.
+     */
+    public static void syncAe2GtAddonActiveCircuit(final int circuitConfig) {
+        ensureAe2GtAddonPatternMethods();
+        try {
+            if (circuitConfig >= 0) {
+                if (ae2gtaddonSetActiveMethod != null) {
+                    ae2gtaddonSetActiveMethod.invoke(null, circuitConfig);
+                }
+            } else if (ae2gtaddonClearActiveMethod != null) {
+                ae2gtaddonClearActiveMethod.invoke(null);
+            }
+        } catch (final Throwable ignored) {
+            // Optional interop only.
+        }
+    }
+
+    /**
+     * Filters any pattern containing a GregTech integrated circuit out of a provider's advertised
+     * pattern list when {@code ae2gtaddon:circuit_card} is installed.
+     */
+    @Nullable
+    public static List<IPatternDetails> filterAvailablePatterns(@Nullable final IUpgradeInventory upgrades,
+                                                                @Nullable final List<IPatternDetails> available) {
+        if (available == null || available.isEmpty() || !hasCircuitCard(upgrades)) {
+            return available;
+        }
+        List<IPatternDetails> copy = null;
+        for (int i = 0; i < available.size(); i++) {
+            final IPatternDetails original = available.get(i);
+            final IPatternDetails filtered = filterIntegratedCircuits(original);
+            if (filtered != original) {
+                if (copy == null) {
+                    copy = new java.util.ArrayList<>(available.size());
+                    for (int j = 0; j < i; j++) {
+                        copy.add(available.get(j));
+                    }
+                }
+                copy.add(filtered);
+            } else if (copy != null) {
+                copy.add(original);
+            }
+        }
+        return copy != null ? copy : available;
+    }
+
+    /**
+     * Wraps an external target so that on real {@code MODULATE} push, the target's ghost circuit
+     * is configured to {@code targetCircuit} ({@code 0..32} or {@link #NO_CIRCUIT_SENTINEL} {@code -1})
+     * before the first real insertion, with full backup and rollback on {@code 0} / exception.
+     */
+    public static PatternProviderTarget wrapConfiguredExternalTarget(final PatternProviderTarget delegate,
+                                                                     final IGhostSlotConfigurable ghostTarget,
+                                                                     final int targetCircuit) {
+        return new ConfiguredExternalTarget(delegate, ghostTarget, targetCircuit);
+    }
+
+    /**
+     * Wraps a crafting machine so that on real {@code pushPattern}, the target's ghost circuit is
+     * configured to {@code targetCircuit} ({@code 0..32} or {@link #NO_CIRCUIT_SENTINEL} {@code -1})
+     * before delegation, with full backup and rollback on {@code false} / exception.
+     */
+    public static ICraftingMachine wrapConfiguredCraftingMachine(final ICraftingMachine delegate,
+                                                                 final IGhostSlotConfigurable ghostTarget,
+                                                                 final int targetCircuit) {
+        return new ConfiguredCraftingMachine(delegate, ghostTarget, targetCircuit);
+    }
+
+    /**
      * Wraps an external target so that on real {@code MODULATE} push of a no-circuit pattern,
      * the target's ghost circuit is reset to {@link #NO_CIRCUIT_SENTINEL} ({@code -1}) with rollback.
      */
     public static PatternProviderTarget wrapResetExternalTarget(final PatternProviderTarget delegate,
                                                                 final IGhostSlotConfigurable ghostTarget) {
-        return new ResettingExternalTarget(delegate, ghostTarget);
+        return wrapConfiguredExternalTarget(delegate, ghostTarget, NO_CIRCUIT_SENTINEL);
     }
 
     /**
@@ -313,7 +503,7 @@ public final class CircuitCardRuntimeGuard {
      */
     public static ICraftingMachine wrapResetCraftingMachine(final ICraftingMachine delegate,
                                                             final IGhostSlotConfigurable ghostTarget) {
-        return new ResettingCraftingMachine(delegate, ghostTarget);
+        return wrapConfiguredCraftingMachine(delegate, ghostTarget, NO_CIRCUIT_SENTINEL);
     }
 
     /**
@@ -321,9 +511,20 @@ public final class CircuitCardRuntimeGuard {
      * <em>without</em> a programmed circuit from a provider equipped with {@code ae2gtaddon:circuit_card},
      * so the chosen target's ghost circuit is reset to {@link #NO_CIRCUIT_SENTINEL} ({@code -1}) on real push.
      */
-    @SuppressWarnings("unchecked")
     public static void wrapNoCircuitResetPushTargetSet(@Nullable final Object targetSet,
                                                        @Nullable final TileEntity hostTile) {
+        wrapConfiguredPushTargetSet(targetSet, hostTile, NO_CIRCUIT_SENTINEL);
+    }
+
+    /**
+     * Wraps direct {@code PatternProviderLogic.PushTargetSet} targets so the chosen target's ghost
+     * circuit is set to {@code targetCircuit} ({@code 0..32} or {@link #NO_CIRCUIT_SENTINEL} {@code -1})
+     * on real push (never on probe), skipping targets already wrapped.
+     */
+    @SuppressWarnings("unchecked")
+    public static void wrapConfiguredPushTargetSet(@Nullable final Object targetSet,
+                                                   @Nullable final TileEntity hostTile,
+                                                   final int targetCircuit) {
         if (targetSet == null || hostTile == null) {
             return;
         }
@@ -347,14 +548,14 @@ public final class CircuitCardRuntimeGuard {
                     final ICraftingMachine machine = (ICraftingMachine) machinePushTargetMachineMethod.invoke(entry);
                     final Object batchTarget = machinePushTargetBatchMethod.invoke(entry);
                     final EnumFacing ejectionDir = (EnumFacing) machinePushTargetDirMethod.invoke(entry);
-                    if (machine == null || ejectionDir == null || machine instanceof ResettingCraftingMachine) {
+                    if (machine == null || ejectionDir == null || isAlreadyCircuitWrappedMachine(machine)) {
                         continue;
                     }
                     final BlockPos adjPos = hostPos.offset(ejectionDir.getOpposite());
                     final TileEntity adjTile = world.isBlockLoaded(adjPos) ? world.getTileEntity(adjPos) : null;
                     final IGhostSlotConfigurable ghost = findGhostCircuitTarget(adjTile, machine);
                     if (ghost != null) {
-                        final ICraftingMachine wrapped = wrapResetCraftingMachine(machine, ghost);
+                        final ICraftingMachine wrapped = wrapConfiguredCraftingMachine(machine, ghost, targetCircuit);
                         machines.set(i, machinePushTargetCtor.newInstance(wrapped, batchTarget, ejectionDir));
                     }
                 }
@@ -370,7 +571,7 @@ public final class CircuitCardRuntimeGuard {
                     }
                     final EnumFacing direction = (EnumFacing) externalTargetDirMethod.invoke(entry);
                     final PatternProviderTarget target = (PatternProviderTarget) externalTargetTargetMethod.invoke(entry);
-                    if (target == null || direction == null || target instanceof ResettingExternalTarget) {
+                    if (target == null || direction == null || isAlreadyCircuitWrappedExternal(target)) {
                         continue;
                     }
                     final BlockPos adjPos = hostPos.offset(direction);
@@ -378,14 +579,30 @@ public final class CircuitCardRuntimeGuard {
                     final IGhostSlotConfigurable ghost = findGhostCircuitTarget(adjTile, null);
                     if (ghost != null) {
                         externals.set(i, externalTargetCtor.newInstance(
-                            direction, wrapResetExternalTarget(target, ghost)
+                            direction, wrapConfiguredExternalTarget(target, ghost, targetCircuit)
                         ));
                     }
                 }
             }
         } catch (final Throwable t) {
-            AppliedCompatibility.LOGGER.warn("Failed to wrap no-circuit reset targets in PatternProviderLogic", t);
+            AppliedCompatibility.LOGGER.warn("Failed to wrap circuit-configured targets in PatternProviderLogic", t);
         }
+    }
+
+    public static boolean isAlreadyCircuitWrappedMachine(@Nullable final ICraftingMachine machine) {
+        if (machine == null) {
+            return false;
+        }
+        return machine instanceof ConfiguredCraftingMachine
+            || machine.getClass().getName().endsWith("$CircuitConfiguredCraftingMachine");
+    }
+
+    public static boolean isAlreadyCircuitWrappedExternal(@Nullable final PatternProviderTarget target) {
+        if (target == null) {
+            return false;
+        }
+        return target instanceof ConfiguredExternalTarget
+            || target.getClass().getName().endsWith("$CircuitConfiguredExternalTarget");
     }
 
     private static boolean ensurePushTargetReflection(final Object targetSet) {
@@ -473,15 +690,18 @@ public final class CircuitCardRuntimeGuard {
         int appcompat$getGhostCircuitConfig();
     }
 
-    private static final class ResettingExternalTarget implements PatternProviderTarget {
+    private static final class ConfiguredExternalTarget implements PatternProviderTarget {
         private final PatternProviderTarget delegate;
         private final IGhostSlotConfigurable ghostTarget;
+        private final int targetCircuit;
         private boolean appliedLocally;
 
-        private ResettingExternalTarget(final PatternProviderTarget delegate,
-                                        final IGhostSlotConfigurable ghostTarget) {
+        private ConfiguredExternalTarget(final PatternProviderTarget delegate,
+                                         final IGhostSlotConfigurable ghostTarget,
+                                         final int targetCircuit) {
             this.delegate = delegate;
             this.ghostTarget = ghostTarget;
+            this.targetCircuit = targetCircuit;
         }
 
         @Override
@@ -496,7 +716,7 @@ public final class CircuitCardRuntimeGuard {
                 return this.delegate.insert(what, amount, mode, insertionMode);
             }
             final long inserted = insertExternalWithRollback(
-                this, this.delegate, this.ghostTarget, NO_CIRCUIT_SENTINEL, what, amount, mode, insertionMode
+                this, this.delegate, this.ghostTarget, this.targetCircuit, what, amount, mode, insertionMode
             );
             if (mode == Actionable.MODULATE && inserted > 0L) {
                 this.appliedLocally = true;
@@ -520,14 +740,17 @@ public final class CircuitCardRuntimeGuard {
         }
     }
 
-    private static final class ResettingCraftingMachine implements ICraftingMachine {
+    private static final class ConfiguredCraftingMachine implements ICraftingMachine {
         private final ICraftingMachine delegate;
         private final IGhostSlotConfigurable ghostTarget;
+        private final int targetCircuit;
 
-        private ResettingCraftingMachine(final ICraftingMachine delegate,
-                                         final IGhostSlotConfigurable ghostTarget) {
+        private ConfiguredCraftingMachine(final ICraftingMachine delegate,
+                                          final IGhostSlotConfigurable ghostTarget,
+                                          final int targetCircuit) {
             this.delegate = delegate;
             this.ghostTarget = ghostTarget;
+            this.targetCircuit = targetCircuit;
         }
 
         @Override
@@ -538,7 +761,7 @@ public final class CircuitCardRuntimeGuard {
         @Override
         public boolean pushPattern(final IPatternDetails patternDetails, final KeyCounter[] inputs,
                                    final int multiplier, final EnumFacing ejectionDirection) {
-            final OptionalInt previous = backupAndApplyGhostCircuit(this.ghostTarget, NO_CIRCUIT_SENTINEL);
+            final OptionalInt previous = backupAndApplyGhostCircuit(this.ghostTarget, this.targetCircuit);
             return invokePushPatternWithRollback(
                 this.delegate, this.ghostTarget, previous, patternDetails, inputs, multiplier, ejectionDirection
             );
@@ -607,24 +830,35 @@ public final class CircuitCardRuntimeGuard {
         return null;
     }
 
-    @Nullable
-    private static OptionalInt invokeAe2GtAddonFindCircuit(final IPatternDetails patternDetails) {
-        if (!findCircuitReflectInit) {
-            synchronized (CircuitCardRuntimeGuard.class) {
-                if (!findCircuitReflectInit) {
-                    try {
-                        final Class<?> cls = Class.forName(
-                            "com.formlessDragon.ae2gtaddon.integration.gregtech.GregTechCircuitPatternDetails"
-                        );
-                        ae2gtaddonFindCircuitMethod = cls.getMethod("findCircuitConfiguration", IPatternDetails.class);
-                    } catch (final Throwable t) {
-                        AppliedCompatibility.LOGGER.warn("Unable to bind GregTechCircuitPatternDetails.findCircuitConfiguration", t);
-                    } finally {
-                        findCircuitReflectInit = true;
-                    }
-                }
+    private static void ensureAe2GtAddonPatternMethods() {
+        if (findCircuitReflectInit) {
+            return;
+        }
+        synchronized (CircuitCardRuntimeGuard.class) {
+            if (findCircuitReflectInit) {
+                return;
+            }
+            try {
+                final Class<?> cls = Class.forName(
+                    "com.formlessDragon.ae2gtaddon.integration.gregtech.GregTechCircuitPatternDetails"
+                );
+                ae2gtaddonFindCircuitMethod = cls.getMethod("findCircuitConfiguration", IPatternDetails.class);
+                ae2gtaddonFilterMethod = cls.getMethod("filterIntegratedCircuits", IPatternDetails.class);
+                ae2gtaddonIsFilteredMethod = cls.getMethod("isFiltered", IPatternDetails.class);
+                ae2gtaddonUnwrapMethod = cls.getMethod("unwrap", IPatternDetails.class);
+                ae2gtaddonSetActiveMethod = cls.getMethod("setActiveCircuitConfiguration", int.class);
+                ae2gtaddonClearActiveMethod = cls.getMethod("clearActiveCircuitConfiguration");
+            } catch (final Throwable t) {
+                AppliedCompatibility.LOGGER.warn("Unable to bind GregTechCircuitPatternDetails methods", t);
+            } finally {
+                findCircuitReflectInit = true;
             }
         }
+    }
+
+    @Nullable
+    private static OptionalInt invokeAe2GtAddonFindCircuit(final IPatternDetails patternDetails) {
+        ensureAe2GtAddonPatternMethods();
         final Method m = ae2gtaddonFindCircuitMethod;
         if (m == null) {
             return null;

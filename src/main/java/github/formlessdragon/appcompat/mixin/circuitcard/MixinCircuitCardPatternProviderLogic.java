@@ -9,26 +9,35 @@ import ae2.helpers.patternprovider.PatternProviderLogicHost;
 import ae2.parts.p2p.PatternProviderP2PTunnelPart;
 import github.formlessdragon.appcompat.bridge.circuitcard.CircuitCardExecutionContext;
 import github.formlessdragon.appcompat.bridge.circuitcard.CircuitCardRuntimeGuard;
+import it.unimi.dsi.fastutil.objects.ObjectList;
 import it.unimi.dsi.fastutil.objects.ObjectSet;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.Redirect;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
+import java.util.List;
+import java.util.OptionalInt;
+
 /**
- * Hardens {@link PatternProviderLogic} alongside {@code ae2gtaddon} (priority 1100, zero redirect
- * conflicts):
+ * Full {@code ae2gtaddon:circuit_card} support and runtime hardening on {@link PatternProviderLogic}
+ * (priority 1100), operating cleanly whether or not {@code ae2gtaddon.mixins.json} was loaded by
+ * the mod loader:
  * <ol>
+ *     <li>Filters GregTech integrated circuits out of {@code getAvailablePatterns()} so crafting
+ *     plans never report "missing Programmed Circuit".</li>
+ *     <li>Redirects relocated {@code ObjectList.contains} in {@code canMergePatternPushBasic} and
+ *     {@code pushPattern} so circuit-filtered patterns match stored raw patterns.</li>
  *     <li>Filters GregTech integrated circuits out of {@code patternInputs} in {@code rebuildPatterns()}
  *     when {@code ae2gtaddon:circuit_card} is installed, keeping {@code BlockingMode.YES} clean.</li>
  *     <li>Maintains a re-entrant {@link CircuitCardExecutionContext.Frame} across direct and P2P
- *     probe/push methods so patterns <em>without</em> a programmed circuit reset target ghost slots
- *     to {@code NO_CONFIG (-1)} on real push (never on probe) and isolate many-to-many P2P providers.</li>
- *     <li>Wraps direct targets returned by {@code collectPushTargets()} with no-circuit reset
- *     wrappers when a no-circuit pattern is being pushed from a circuit-card-equipped provider.</li>
+ *     probe/push methods for BOTH circuit-configured ({@code 0..32}) and no-circuit
+ *     ({@code NO_CONFIG = -1}) patterns, configuring target ghost slots strictly on real push
+ *     (never on probe) with backup &amp; rollback.</li>
  * </ol>
  */
 @Mixin(value = PatternProviderLogic.class, priority = 1100, remap = false)
@@ -63,6 +72,39 @@ public abstract class MixinCircuitCardPatternProviderLogic {
     }
 
     @Inject(
+        method = "getAvailablePatterns()Ljava/util/List;",
+        at = @At("RETURN"),
+        cancellable = true,
+        require = 1,
+        remap = false
+    )
+    private void appcompat$filterCircuitPatternsForCraftingPlan(
+        final CallbackInfoReturnable<List<IPatternDetails>> cir) {
+        final List<IPatternDetails> original = cir.getReturnValue();
+        final List<IPatternDetails> filtered = CircuitCardRuntimeGuard.filterAvailablePatterns(this.upgrades, original);
+        if (filtered != original) {
+            cir.setReturnValue(filtered);
+        }
+    }
+
+    @Redirect(
+        method = {
+            "canMergePatternPushBasic(Lae2/api/crafting/IPatternDetails;)Z",
+            "pushPattern(Lae2/api/crafting/IPatternDetails;[Lae2/api/stacks/KeyCounter;I)Z"
+        },
+        at = @At(
+            value = "INVOKE",
+            target = "Lit/unimi/dsi/fastutil/objects/ObjectList;contains(Ljava/lang/Object;)Z"
+        ),
+        require = 2,
+        remap = false
+    )
+    private boolean appcompat$containsOriginalOrFilteredPattern(final ObjectList<IPatternDetails> patterns,
+                                                                final Object candidate) {
+        return CircuitCardRuntimeGuard.containsPattern(patterns, candidate);
+    }
+
+    @Inject(
         method = "pushPattern(Lae2/api/crafting/IPatternDetails;[Lae2/api/stacks/KeyCounter;I)Z",
         at = @At("HEAD"),
         require = 1,
@@ -72,9 +114,7 @@ public abstract class MixinCircuitCardPatternProviderLogic {
                                                    final KeyCounter[] inputHolder,
                                                    final int multiplier,
                                                    final CallbackInfoReturnable<Boolean> cir) {
-        this.appcompat$pushPatternFrame = CircuitCardExecutionContext.push(
-            true, appcompat$shouldResetToNoCircuit(patternDetails)
-        );
+        this.appcompat$pushPatternFrame = appcompat$pushCircuitFrame(true, patternDetails);
     }
 
     @Inject(
@@ -87,7 +127,7 @@ public abstract class MixinCircuitCardPatternProviderLogic {
                                                  final KeyCounter[] inputHolder,
                                                  final int multiplier,
                                                  final CallbackInfoReturnable<Boolean> cir) {
-        CircuitCardExecutionContext.pop(this.appcompat$pushPatternFrame);
+        appcompat$popCircuitFrame(this.appcompat$pushPatternFrame);
         this.appcompat$pushPatternFrame = null;
     }
 
@@ -100,9 +140,7 @@ public abstract class MixinCircuitCardPatternProviderLogic {
     private void appcompat$beginMergeProbeContext(final IPatternDetails patternDetails,
                                                   final int maxMultiplier,
                                                   final CallbackInfoReturnable<Integer> cir) {
-        this.appcompat$mergeProbeFrame = CircuitCardExecutionContext.push(
-            true, appcompat$shouldResetToNoCircuit(patternDetails)
-        );
+        this.appcompat$mergeProbeFrame = appcompat$pushCircuitFrame(true, patternDetails);
     }
 
     @Inject(
@@ -114,7 +152,7 @@ public abstract class MixinCircuitCardPatternProviderLogic {
     private void appcompat$endMergeProbeContext(final IPatternDetails patternDetails,
                                                 final int maxMultiplier,
                                                 final CallbackInfoReturnable<Integer> cir) {
-        CircuitCardExecutionContext.pop(this.appcompat$mergeProbeFrame);
+        appcompat$popCircuitFrame(this.appcompat$mergeProbeFrame);
         this.appcompat$mergeProbeFrame = null;
     }
 
@@ -129,9 +167,7 @@ public abstract class MixinCircuitCardPatternProviderLogic {
                                                final KeyCounter[] inputHolder,
                                                final int multiplier,
                                                final CallbackInfoReturnable<Boolean> cir) {
-        this.appcompat$p2pPushFrame = CircuitCardExecutionContext.push(
-            false, appcompat$shouldResetToNoCircuit(patternDetails)
-        );
+        this.appcompat$p2pPushFrame = appcompat$pushCircuitFrame(false, patternDetails);
     }
 
     @Inject(
@@ -145,7 +181,7 @@ public abstract class MixinCircuitCardPatternProviderLogic {
                                              final KeyCounter[] inputHolder,
                                              final int multiplier,
                                              final CallbackInfoReturnable<Boolean> cir) {
-        CircuitCardExecutionContext.pop(this.appcompat$p2pPushFrame);
+        appcompat$popCircuitFrame(this.appcompat$p2pPushFrame);
         this.appcompat$p2pPushFrame = null;
     }
 
@@ -160,9 +196,7 @@ public abstract class MixinCircuitCardPatternProviderLogic {
                                                 final KeyCounter[] inputs,
                                                 final int maxMultiplier,
                                                 final CallbackInfoReturnable<Integer> cir) {
-        this.appcompat$p2pProbeFrame = CircuitCardExecutionContext.push(
-            false, appcompat$shouldResetToNoCircuit(patternDetails)
-        );
+        this.appcompat$p2pProbeFrame = appcompat$pushCircuitFrame(false, patternDetails);
     }
 
     @Inject(
@@ -176,7 +210,7 @@ public abstract class MixinCircuitCardPatternProviderLogic {
                                               final KeyCounter[] inputs,
                                               final int maxMultiplier,
                                               final CallbackInfoReturnable<Integer> cir) {
-        CircuitCardExecutionContext.pop(this.appcompat$p2pProbeFrame);
+        appcompat$popCircuitFrame(this.appcompat$p2pProbeFrame);
         this.appcompat$p2pProbeFrame = null;
     }
 
@@ -186,20 +220,37 @@ public abstract class MixinCircuitCardPatternProviderLogic {
         require = 1,
         remap = false
     )
-    private void appcompat$wrapDirectNoCircuitResetTargets(final CallbackInfoReturnable<Object> cir) {
-        if (!CircuitCardExecutionContext.isResetToNoCircuitActive()) {
+    private void appcompat$wrapDirectCircuitConfiguredTargets(final CallbackInfoReturnable<Object> cir) {
+        if (!CircuitCardExecutionContext.isCircuitControlActive()) {
             return;
         }
-        CircuitCardRuntimeGuard.wrapNoCircuitResetPushTargetSet(
-            cir.getReturnValue(), this.host != null ? this.host.getTileEntity() : null
+        CircuitCardRuntimeGuard.wrapConfiguredPushTargetSet(
+            cir.getReturnValue(),
+            this.host != null ? this.host.getTileEntity() : null,
+            CircuitCardExecutionContext.getDesiredCircuitConfig()
         );
     }
 
     @Unique
-    private boolean appcompat$shouldResetToNoCircuit(final IPatternDetails patternDetails) {
-        if (!CircuitCardRuntimeGuard.hasCircuitCard(this.upgrades)) {
-            return false;
+    private CircuitCardExecutionContext.Frame appcompat$pushCircuitFrame(final boolean topLevel,
+                                                                         final IPatternDetails patternDetails) {
+        final boolean hasCard = CircuitCardRuntimeGuard.hasCircuitCard(this.upgrades);
+        if (!hasCard) {
+            CircuitCardRuntimeGuard.syncAe2GtAddonActiveCircuit(CircuitCardRuntimeGuard.NO_CIRCUIT_SENTINEL);
+            return CircuitCardExecutionContext.push(topLevel, false, CircuitCardRuntimeGuard.NO_CIRCUIT_SENTINEL);
         }
-        return CircuitCardRuntimeGuard.findPatternCircuitConfiguration(patternDetails).isEmpty();
+        final OptionalInt circuit = CircuitCardRuntimeGuard.findPatternCircuitConfiguration(patternDetails);
+        final int desired = circuit.isPresent() ? circuit.getAsInt() : CircuitCardRuntimeGuard.NO_CIRCUIT_SENTINEL;
+        CircuitCardRuntimeGuard.syncAe2GtAddonActiveCircuit(desired);
+        return CircuitCardExecutionContext.push(topLevel, true, desired);
+    }
+
+    @Unique
+    private void appcompat$popCircuitFrame(final CircuitCardExecutionContext.Frame frame) {
+        CircuitCardExecutionContext.pop(frame);
+        final int restored = CircuitCardExecutionContext.isCircuitControlActive()
+            ? CircuitCardExecutionContext.getDesiredCircuitConfig()
+            : CircuitCardRuntimeGuard.NO_CIRCUIT_SENTINEL;
+        CircuitCardRuntimeGuard.syncAe2GtAddonActiveCircuit(restored);
     }
 }

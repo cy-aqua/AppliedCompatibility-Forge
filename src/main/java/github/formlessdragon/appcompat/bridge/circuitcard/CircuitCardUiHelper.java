@@ -83,10 +83,14 @@ public final class CircuitCardUiHelper {
     /**
      * Applies the persisted circuit toggle state to {@code ProcessingEncodingPanel}'s mixed-in
      * {@code ae2gtaddon$ignoreCircuitButton} and {@code ae2gtaddon$importMode}.
+     *
+     * @return {@code true} if {@code ae2gtaddon}'s own button was found and restyled;
+     * {@code false} if {@code ae2gtaddon.mixins.json} did not apply (so AC should mount its own
+     * fallback toggle button on {@code ProcessingEncodingPanel}).
      */
-    public static void initNormalProcessingPanel(final Object panel) {
+    public static boolean initNormalProcessingPanel(final Object panel) {
         if (panel == null) {
-            return;
+            return false;
         }
         final boolean ignoreCircuit = CircuitEncodingPreferenceStore.isIgnoreCircuit();
         final Object importMode = readField(panel, "ae2gtaddon$importMode");
@@ -96,7 +100,25 @@ public final class CircuitCardUiHelper {
         final Object buttonObj = readField(panel, "ae2gtaddon$ignoreCircuitButton");
         if (buttonObj instanceof ToggleButton button) {
             restyleAndBindCircuitToggleButton(button);
+            return true;
         }
+        return false;
+    }
+
+    /**
+     * Creates a standalone green/red circuit toggle button for standard
+     * {@code ProcessingEncodingPanel} when {@code ae2gtaddon.mixins.json} was not loaded.
+     */
+    public static ToggleButton createFallbackCircuitToggleButton() {
+        final ToggleButton button = new ToggleButton(
+            Icon.S_MERGE_DISABLED,
+            Icon.S_MERGE_ENABLED,
+            CircuitEncodingPreferenceStore::setIgnoreCircuit
+        );
+        button.setHalfSize(true);
+        button.setDisableBackground(true);
+        restyleAndBindCircuitToggleButton(button);
+        return button;
     }
 
     /**

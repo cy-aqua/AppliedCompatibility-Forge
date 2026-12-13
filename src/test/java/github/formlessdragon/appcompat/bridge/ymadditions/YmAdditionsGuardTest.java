@@ -3,8 +3,11 @@ package github.formlessdragon.appcompat.bridge.ymadditions;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
+import github.formlessdragon.appcompat.AppCompatLoadingPlugin;
 import github.formlessdragon.appcompat.AppCompatMixinDecisions;
 import github.formlessdragon.appcompat.AppCompatYmAdditionsMixinLoader;
+import github.formlessdragon.appcompat.asm.YmAdditionsBootstrapCompat;
+import github.formlessdragon.appcompat.asm.YmAdditionsClassVersionTransformer;
 import github.formlessdragon.appcompat.mixin.ymadditions.YmAdditionsMixinPlugin;
 import net.minecraft.tileentity.TileEntity;
 import net.minecraft.util.math.BlockPos;
@@ -224,6 +227,68 @@ class YmAdditionsGuardTest {
                 "func_146979_b(II)V->com/xinyihl/ymadditions/client/control/StringRenderUtil.drawString(Lnet/minecraft/client/gui/FontRenderer;Ljava/lang/String;IIIF)I",
                 0
             ));
+        }
+    }
+
+    @Test
+    void coremodRegistersClassVersionTransformerAndUnignoresCleanroomYmAdditionsJar() throws Exception {
+        final AppCompatLoadingPlugin plugin = new AppCompatLoadingPlugin();
+        final String[] transformers = plugin.getASMTransformerClass();
+        assertTrue(transformers != null && transformers.length == 1);
+        assertEquals(
+            "github.formlessdragon.appcompat.asm.YmAdditionsClassVersionTransformer",
+            transformers[0]
+        );
+
+        assertTrue(YmAdditionsBootstrapCompat.isCleanroomYmAdditionsJar(
+            Paths.get("D:/project/Applied-Rediscovered-Work/gtlite-minimal-test/stage5/full/mods/ymadditions-0.0.0+61f6c5b.jar").toFile()
+        ) || !Files.isRegularFile(
+            Paths.get("D:/project/Applied-Rediscovered-Work/gtlite-minimal-test/stage5/full/mods/ymadditions-0.0.0+61f6c5b.jar")
+        ));
+
+        final Path modsDir = Paths.get("D:/project/Applied-Rediscovered-Work/gtlite-minimal-test/stage5/full/mods");
+        final Path ymaJar = modsDir.resolve("ymadditions-0.0.0+61f6c5b.jar");
+        if (Files.isRegularFile(ymaJar)) {
+            final java.util.List<String> ignored = new java.util.ArrayList<>();
+            ignored.add("ymadditions-0.0.0+61f6c5b.jar");
+            ignored.add("AppliedCompatibility.jar");
+            ignored.add("nonexistent-mod.jar");
+
+            final java.util.List<String> restored = YmAdditionsBootstrapCompat.unignoreMatchingModFiles(
+                ignored, modsDir.toFile()
+            );
+            assertEquals(1, restored.size());
+            assertEquals("ymadditions-0.0.0+61f6c5b.jar", restored.get(0));
+            assertFalse(ignored.contains("ymadditions-0.0.0+61f6c5b.jar"));
+            assertTrue(ignored.contains("AppliedCompatibility.jar"));
+            assertTrue(ignored.contains("nonexistent-mod.jar"));
+
+            try (JarFile jf = new JarFile(ymaJar.toFile())) {
+                final JarEntry entry = jf.getJarEntry("com/xinyihl/ymadditions/YMAdditions.class");
+                assertTrue(entry != null);
+                final byte[] raw;
+                try (InputStream in = jf.getInputStream(entry)) {
+                    raw = in.readAllBytes();
+                }
+                final int rawMajor = ((raw[6] & 0xFF) << 8) | (raw[7] & 0xFF);
+                assertEquals(69, rawMajor, "Unmodified upstream YMA jar should remain Java 25 (major=69)");
+
+                final byte[] forJdk21 = YmAdditionsClassVersionTransformer.downgradeClassVersionIfNeeded(
+                    "com.xinyihl.ymadditions.YMAdditions", raw, 65
+                );
+                assertEquals(65, ((forJdk21[6] & 0xFF) << 8) | (forJdk21[7] & 0xFF));
+                assertEquals(69, ((raw[6] & 0xFF) << 8) | (raw[7] & 0xFF), "Original array must not be mutated");
+
+                final byte[] forJdk25 = YmAdditionsClassVersionTransformer.downgradeClassVersionIfNeeded(
+                    "com.xinyihl.ymadditions.YMAdditions", raw, 69
+                );
+                assertSame(raw, forJdk25, "JDK 25+ must be a zero-copy no-op");
+
+                final byte[] otherMod = YmAdditionsClassVersionTransformer.downgradeClassVersionIfNeeded(
+                    "com.example.other.SomeClass", raw, 65
+                );
+                assertSame(raw, otherMod, "Non-YMA classes must never be touched");
+            }
         }
     }
 
