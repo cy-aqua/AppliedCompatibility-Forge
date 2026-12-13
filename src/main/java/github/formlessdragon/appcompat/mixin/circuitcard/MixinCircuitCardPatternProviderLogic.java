@@ -1,16 +1,21 @@
 package github.formlessdragon.appcompat.mixin.circuitcard;
 
+import ae2.api.config.Actionable;
+import ae2.api.config.PatternProviderInsertionMode;
 import ae2.api.crafting.IPatternDetails;
 import ae2.api.stacks.AEKey;
 import ae2.api.stacks.KeyCounter;
 import ae2.api.upgrades.IUpgradeInventory;
 import ae2.helpers.patternprovider.PatternProviderLogic;
 import ae2.helpers.patternprovider.PatternProviderLogicHost;
+import ae2.helpers.patternprovider.PatternProviderTarget;
 import ae2.parts.p2p.PatternProviderP2PTunnelPart;
 import github.formlessdragon.appcompat.bridge.circuitcard.CircuitCardExecutionContext;
 import github.formlessdragon.appcompat.bridge.circuitcard.CircuitCardRuntimeGuard;
 import it.unimi.dsi.fastutil.objects.ObjectList;
 import it.unimi.dsi.fastutil.objects.ObjectSet;
+import net.minecraft.nbt.NBTTagCompound;
+import net.minecraft.util.EnumFacing;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.Unique;
@@ -52,6 +57,9 @@ public abstract class MixinCircuitCardPatternProviderLogic {
     @Shadow(remap = false)
     private ObjectSet<AEKey> patternInputs;
 
+    @Shadow(remap = false)
+    private ObjectList<?> pendingSendList;
+
     @Unique
     private CircuitCardExecutionContext.Frame appcompat$pushPatternFrame;
 
@@ -63,6 +71,12 @@ public abstract class MixinCircuitCardPatternProviderLogic {
 
     @Unique
     private CircuitCardExecutionContext.Frame appcompat$p2pProbeFrame;
+
+    @Unique
+    private Object appcompat$activePendingSend;
+
+    @Unique
+    private EnumFacing appcompat$enqueuingPendingSendDirection;
 
     @Inject(method = "rebuildPatterns()V", at = @At("RETURN"), require = 1, remap = false)
     private void appcompat$filterIntegratedCircuitsFromPatternInputs(final CallbackInfo ci) {
@@ -114,7 +128,7 @@ public abstract class MixinCircuitCardPatternProviderLogic {
                                                    final KeyCounter[] inputHolder,
                                                    final int multiplier,
                                                    final CallbackInfoReturnable<Boolean> cir) {
-        this.appcompat$pushPatternFrame = appcompat$pushCircuitFrame(true, patternDetails);
+        this.appcompat$pushPatternFrame = appcompat$pushCircuitFrame(true, patternDetails, false);
     }
 
     @Inject(
@@ -140,7 +154,7 @@ public abstract class MixinCircuitCardPatternProviderLogic {
     private void appcompat$beginMergeProbeContext(final IPatternDetails patternDetails,
                                                   final int maxMultiplier,
                                                   final CallbackInfoReturnable<Integer> cir) {
-        this.appcompat$mergeProbeFrame = appcompat$pushCircuitFrame(true, patternDetails);
+        this.appcompat$mergeProbeFrame = appcompat$pushCircuitFrame(true, patternDetails, false);
     }
 
     @Inject(
@@ -167,7 +181,7 @@ public abstract class MixinCircuitCardPatternProviderLogic {
                                                final KeyCounter[] inputHolder,
                                                final int multiplier,
                                                final CallbackInfoReturnable<Boolean> cir) {
-        this.appcompat$p2pPushFrame = appcompat$pushCircuitFrame(false, patternDetails);
+        this.appcompat$p2pPushFrame = appcompat$pushCircuitFrame(false, patternDetails, true);
     }
 
     @Inject(
@@ -196,7 +210,7 @@ public abstract class MixinCircuitCardPatternProviderLogic {
                                                 final KeyCounter[] inputs,
                                                 final int maxMultiplier,
                                                 final CallbackInfoReturnable<Integer> cir) {
-        this.appcompat$p2pProbeFrame = appcompat$pushCircuitFrame(false, patternDetails);
+        this.appcompat$p2pProbeFrame = appcompat$pushCircuitFrame(false, patternDetails, true);
     }
 
     @Inject(
@@ -231,18 +245,165 @@ public abstract class MixinCircuitCardPatternProviderLogic {
         );
     }
 
+    @Inject(
+        method = "addToSendList(Lae2/api/stacks/AEKey;JLnet/minecraft/util/EnumFacing;)V",
+        at = @At("HEAD"),
+        require = 1,
+        remap = false
+    )
+    private void appcompat$capturePendingSendEnqueueDirection(final AEKey what,
+                                                              final long amount,
+                                                              final EnumFacing direction,
+                                                              final CallbackInfo ci) {
+        this.appcompat$enqueuingPendingSendDirection = direction;
+    }
+
+    @SuppressWarnings({"unchecked", "rawtypes"})
+    @Redirect(
+        method = "addToSendList(Lae2/api/stacks/AEKey;JLnet/minecraft/util/EnumFacing;)V",
+        at = @At(
+            value = "INVOKE",
+            target = "Lit/unimi/dsi/fastutil/objects/ObjectList;add(Ljava/lang/Object;)Z"
+        ),
+        require = 1,
+        remap = false
+    )
+    private boolean appcompat$bindPendingSendCircuitOnEnqueue(final ObjectList list,
+                                                              final Object pendingSend) {
+        final boolean added = list.add(pendingSend);
+        if (added) {
+            CircuitCardRuntimeGuard.bindPendingSendIfContextActive(
+                pendingSend,
+                this.appcompat$enqueuingPendingSendDirection
+            );
+        }
+        return added;
+    }
+
+    @Inject(
+        method = "addToSendList(Lae2/api/stacks/AEKey;JLnet/minecraft/util/EnumFacing;)V",
+        at = @At("RETURN"),
+        require = 1,
+        remap = false
+    )
+    private void appcompat$clearPendingSendEnqueueDirection(final AEKey what,
+                                                            final long amount,
+                                                            final EnumFacing direction,
+                                                            final CallbackInfo ci) {
+        this.appcompat$enqueuingPendingSendDirection = null;
+    }
+
+    @Redirect(
+        method = "sendStacksOut()Z",
+        at = @At(
+            value = "INVOKE",
+            target = "Lit/unimi/dsi/fastutil/objects/ObjectList;get(I)Ljava/lang/Object;"
+        ),
+        require = 1,
+        remap = false
+    )
+    private Object appcompat$captureActivePendingSend(final ObjectList<?> list, final int index) {
+        final Object pendingSend = list.get(index);
+        this.appcompat$activePendingSend = pendingSend;
+        return pendingSend;
+    }
+
+    @Redirect(
+        method = "sendStacksOut()Z",
+        at = @At(
+            value = "INVOKE",
+            target = "Lae2/helpers/patternprovider/PatternProviderTarget;insert(Lae2/api/stacks/AEKey;JLae2/api/config/Actionable;Lae2/api/config/PatternProviderInsertionMode;)J"
+        ),
+        require = 1,
+        remap = false
+    )
+    private long appcompat$insertPendingSendWithCircuitGuard(final PatternProviderTarget adapter,
+                                                             final AEKey what,
+                                                             final long amount,
+                                                             final Actionable mode,
+                                                             final PatternProviderInsertionMode insertionMode) {
+        return CircuitCardRuntimeGuard.insertPendingSendWithCircuitGuard(
+            this.appcompat$activePendingSend,
+            this.host != null ? this.host.getTileEntity() : null,
+            adapter,
+            what,
+            amount,
+            mode,
+            insertionMode
+        );
+    }
+
+    @Redirect(
+        method = "sendStacksOut()Z",
+        at = @At(
+            value = "INVOKE",
+            target = "Lit/unimi/dsi/fastutil/objects/ObjectList;remove(I)Ljava/lang/Object;"
+        ),
+        require = 1,
+        remap = false
+    )
+    private Object appcompat$cleanupPendingSendBindingOnDequeue(final ObjectList<?> list, final int index) {
+        final Object removed = list.remove(index);
+        CircuitCardRuntimeGuard.removePendingSendBinding(removed);
+        if (this.appcompat$activePendingSend == removed) {
+            this.appcompat$activePendingSend = null;
+        }
+        return removed;
+    }
+
+    @SuppressWarnings({"unchecked", "rawtypes"})
+    @Redirect(
+        method = "sendStacksOut()Z",
+        at = @At(
+            value = "INVOKE",
+            target = "Lit/unimi/dsi/fastutil/objects/ObjectList;set(ILjava/lang/Object;)Ljava/lang/Object;"
+        ),
+        require = 1,
+        remap = false
+    )
+    private Object appcompat$transferPendingSendBindingOnPartialSend(final ObjectList list,
+                                                                     final int index,
+                                                                     final Object replacement) {
+        final Object previous = list.set(index, replacement);
+        CircuitCardRuntimeGuard.transferPendingSendBinding(previous, replacement);
+        if (this.appcompat$activePendingSend == previous) {
+            this.appcompat$activePendingSend = replacement;
+        }
+        return previous;
+    }
+
+    @Inject(method = "sendStacksOut()Z", at = @At("RETURN"), require = 1, remap = false)
+    private void appcompat$clearActivePendingSendOnReturn(final CallbackInfoReturnable<Boolean> cir) {
+        this.appcompat$activePendingSend = null;
+    }
+
+    @Inject(method = "clearContent()V", at = @At("HEAD"), require = 1, remap = false)
+    private void appcompat$clearPendingSendBindingsOnClearContent(final CallbackInfo ci) {
+        CircuitCardRuntimeGuard.clearPendingSendBindings(this.pendingSendList);
+        this.appcompat$activePendingSend = null;
+    }
+
+    @Inject(method = "readFromNBT(Lnet/minecraft/nbt/NBTTagCompound;)V", at = @At("HEAD"), require = 1, remap = false)
+    private void appcompat$clearPendingSendBindingsOnReadFromNbt(final NBTTagCompound tag, final CallbackInfo ci) {
+        CircuitCardRuntimeGuard.clearPendingSendBindings(this.pendingSendList);
+        this.appcompat$activePendingSend = null;
+    }
+
     @Unique
     private CircuitCardExecutionContext.Frame appcompat$pushCircuitFrame(final boolean topLevel,
-                                                                         final IPatternDetails patternDetails) {
+                                                                         final IPatternDetails patternDetails,
+                                                                         final boolean fromP2p) {
         final boolean hasCard = CircuitCardRuntimeGuard.hasCircuitCard(this.upgrades);
         if (!hasCard) {
             CircuitCardRuntimeGuard.syncAe2GtAddonActiveCircuit(CircuitCardRuntimeGuard.NO_CIRCUIT_SENTINEL);
-            return CircuitCardExecutionContext.push(topLevel, false, CircuitCardRuntimeGuard.NO_CIRCUIT_SENTINEL);
+            return CircuitCardExecutionContext.push(
+                topLevel, false, CircuitCardRuntimeGuard.NO_CIRCUIT_SENTINEL, fromP2p
+            );
         }
         final OptionalInt circuit = CircuitCardRuntimeGuard.findPatternCircuitConfiguration(patternDetails);
         final int desired = circuit.isPresent() ? circuit.getAsInt() : CircuitCardRuntimeGuard.NO_CIRCUIT_SENTINEL;
         CircuitCardRuntimeGuard.syncAe2GtAddonActiveCircuit(desired);
-        return CircuitCardExecutionContext.push(topLevel, true, desired);
+        return CircuitCardExecutionContext.push(topLevel, true, desired, fromP2p);
     }
 
     @Unique

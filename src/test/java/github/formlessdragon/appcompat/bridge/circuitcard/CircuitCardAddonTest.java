@@ -77,6 +77,7 @@ class CircuitCardAddonTest {
         CircuitCardMixinPlugin.setModLoadedSupplierForTesting(null);
         CircuitEncodingPreferenceStore.resetForTesting(null);
         CircuitCardRuntimeGuard.setTestOverrides(null, null);
+        CircuitCardRuntimeGuard.clearAllPendingSendBindingsForTesting();
         CircuitCardExecutionContext.clearAllForTesting();
     }
 
@@ -689,6 +690,308 @@ class CircuitCardAddonTest {
         }
     }
 
+    @Test
+    void pendingSendRetryEnforcesCircuitBeforeInsertRollbackOnZeroPartialTransferAndCleanup() {
+        final List<String> events = new ArrayList<>();
+        final RecordingGhostTarget ghost = new RecordingGhostTarget(7, events);
+        final RecordingExternalDelegate delegate = new RecordingExternalDelegate(events);
+        final FakeKey itemA = new FakeKey("gt:steel_ingot");
+
+        final FakePendingSend pendingInitial = new FakePendingSend("gt:steel_ingot", 64L, EnumFacing.NORTH);
+
+        // Enqueue under active circuit-control frame (circuit 12), then exit pushPattern.
+        final CircuitCardExecutionContext.Frame pushFrame = CircuitCardExecutionContext.push(true, true, 12, false);
+        try {
+            CircuitCardRuntimeGuard.bindPendingSendIfContextActive(pendingInitial, EnumFacing.NORTH);
+        } finally {
+            CircuitCardExecutionContext.pop(pushFrame);
+        }
+        assertFalse(CircuitCardExecutionContext.isCircuitControlActive());
+
+        final CircuitCardRuntimeGuard.PendingSendCircuitBinding binding =
+            CircuitCardRuntimeGuard.getPendingSendBinding(pendingInitial);
+        assertTrue(binding != null);
+        assertEquals(12, binding.desiredCircuitConfig());
+        assertFalse(binding.fromP2p());
+        assertEquals(EnumFacing.NORTH, binding.direction());
+
+        // 1. Deferred sendStacksOut retry where inserted == 0: sets 12 -> tries insert -> rolls back to 7.
+        delegate.nextInsertReturn = 0L;
+        final long retryZero = CircuitCardRuntimeGuard.insertBoundPendingSendWithCircuitGuard(
+            binding, ghost, delegate, itemA, 64L, Actionable.MODULATE, PatternProviderInsertionMode.DEFAULT
+        );
+        assertEquals(0L, retryZero);
+        assertEquals(7, ghost.config, "Old ghost circuit must be restored when sendStacksOut insert returns 0");
+        assertEquals(List.of("setCircuit:12", "insert:MODULATE:gt:steel_ingot", "setCircuit:7"), events);
+        assertTrue(CircuitCardRuntimeGuard.getPendingSendBinding(pendingInitial) != null,
+            "Binding must stay active while PendingSend remains queued");
+        assertFalse(CircuitCardExecutionContext.isCircuitControlActive());
+
+        // 2. Deferred sendStacksOut retry throwing an exception: rolls back to 7 and pops frame cleanly.
+        events.clear();
+        delegate.throwOnInsert = true;
+        assertThrows(IllegalStateException.class, () ->
+            CircuitCardRuntimeGuard.insertBoundPendingSendWithCircuitGuard(
+                binding, ghost, delegate, itemA, 64L, Actionable.MODULATE, PatternProviderInsertionMode.DEFAULT
+            )
+        );
+        assertEquals(7, ghost.config);
+        assertEquals(List.of("setCircuit:12", "insert:MODULATE:throw", "setCircuit:7"), events);
+        assertFalse(CircuitCardExecutionContext.isCircuitControlActive());
+        assertTrue(CircuitCardRuntimeGuard.getPendingSendBinding(pendingInitial) != null);
+
+        // 3. Partial send (32 of 64 inserted): sets 12 strictly before insert, keeps 12, transfers binding.
+        events.clear();
+        delegate.throwOnInsert = false;
+        delegate.nextInsertReturn = 32L;
+        final long retryPartial = CircuitCardRuntimeGuard.insertBoundPendingSendWithCircuitGuard(
+            binding, ghost, delegate, itemA, 64L, Actionable.MODULATE, PatternProviderInsertionMode.DEFAULT
+        );
+        assertEquals(32L, retryPartial);
+        assertEquals(12, ghost.config);
+        assertEquals(List.of("setCircuit:12", "insert:MODULATE:gt:steel_ingot"), events);
+
+        final FakePendingSend pendingRemainder = new FakePendingSend("gt:steel_ingot", 32L, EnumFacing.NORTH);
+        CircuitCardRuntimeGuard.transferPendingSendBinding(pendingInitial, pendingRemainder);
+        assertTrue(CircuitCardRuntimeGuard.getPendingSendBinding(pendingInitial) == null);
+        final CircuitCardRuntimeGuard.PendingSendCircuitBinding transferred =
+            CircuitCardRuntimeGuard.getPendingSendBinding(pendingRemainder);
+        assertTrue(transferred != null);
+        assertEquals(12, transferred.desiredCircuitConfig());
+        assertEquals(1, CircuitCardRuntimeGuard.getPendingSendBindingCountForTesting());
+
+        // 4. Another actor changes circuit to 4 before next tick; final retry sets 12 BEFORE insert and cleans up.
+        ghost.config = 4;
+        events.clear();
+        delegate.nextInsertReturn = 32L;
+        final long retryFinal = CircuitCardRuntimeGuard.insertBoundPendingSendWithCircuitGuard(
+            transferred, ghost, delegate, itemA, 32L, Actionable.MODULATE, PatternProviderInsertionMode.DEFAULT
+        );
+        assertEquals(32L, retryFinal);
+        assertEquals(12, ghost.config);
+        assertEquals(List.of("setCircuit:12", "insert:MODULATE:gt:steel_ingot"), events);
+
+        CircuitCardRuntimeGuard.removePendingSendBinding(pendingRemainder);
+        assertEquals(0, CircuitCardRuntimeGuard.getPendingSendBindingCountForTesting());
+    }
+
+    @Test
+    void pendingSendNoCircuitResetMinusOneRetryRollsBackFromCircuitZeroAndCleansUp() {
+        final List<String> events = new ArrayList<>();
+        // Machine starts at circuit 0 (distinct from NO_CONFIG -1!).
+        final RecordingGhostTarget ghost = new RecordingGhostTarget(0, events);
+        final RecordingExternalDelegate delegate = new RecordingExternalDelegate(events);
+        final FakeKey item = new FakeKey("gt:iron_ingot");
+        final FakePendingSend pendingNoCircuit = new FakePendingSend("gt:iron_ingot", 16L, EnumFacing.SOUTH);
+
+        final CircuitCardExecutionContext.Frame pushFrame = CircuitCardExecutionContext.push(
+            true, true, CircuitCardRuntimeGuard.NO_CIRCUIT_SENTINEL, false
+        );
+        try {
+            CircuitCardRuntimeGuard.bindPendingSendIfContextActive(pendingNoCircuit, EnumFacing.SOUTH);
+        } finally {
+            CircuitCardExecutionContext.pop(pushFrame);
+        }
+
+        final CircuitCardRuntimeGuard.PendingSendCircuitBinding binding =
+            CircuitCardRuntimeGuard.getPendingSendBinding(pendingNoCircuit);
+        assertTrue(binding != null);
+        assertEquals(CircuitCardRuntimeGuard.NO_CIRCUIT_SENTINEL, binding.desiredCircuitConfig());
+
+        // Retry with inserted == 0: resets to -1, attempts insert, rolls back to 0.
+        delegate.nextInsertReturn = 0L;
+        assertEquals(0L, CircuitCardRuntimeGuard.insertBoundPendingSendWithCircuitGuard(
+            binding, ghost, delegate, item, 16L, Actionable.MODULATE, PatternProviderInsertionMode.DEFAULT
+        ));
+        assertEquals(0, ghost.config, "Must roll back to circuit 0 (distinct from NO_CONFIG -1)");
+        assertEquals(List.of("setCircuit:-1", "insert:MODULATE:gt:iron_ingot", "setCircuit:0"), events);
+
+        // Subsequent retry succeeds: resets to -1 strictly BEFORE insert and keeps -1.
+        events.clear();
+        delegate.nextInsertReturn = 16L;
+        assertEquals(16L, CircuitCardRuntimeGuard.insertBoundPendingSendWithCircuitGuard(
+            binding, ghost, delegate, item, 16L, Actionable.MODULATE, PatternProviderInsertionMode.DEFAULT
+        ));
+        assertEquals(GhostCircuitItemStackHandler.NO_CONFIG, ghost.config);
+        assertEquals(List.of("setCircuit:-1", "insert:MODULATE:gt:iron_ingot"), events);
+
+        CircuitCardRuntimeGuard.removePendingSendBinding(pendingNoCircuit);
+        assertEquals(0, CircuitCardRuntimeGuard.getPendingSendBindingCountForTesting());
+    }
+
+    @Test
+    void pendingSendIdentityIsolationP2pRelayContextAndClearCleanup() {
+        // 1. Value-equal Java record instances must not collide on removal.
+        final FakePendingSend equalA = new FakePendingSend("gt:copper_dust", 64L, EnumFacing.EAST);
+        final FakePendingSend equalB = new FakePendingSend("gt:copper_dust", 64L, EnumFacing.EAST);
+        assertEquals(equalA, equalB);
+        assertTrue(equalA != equalB);
+
+        CircuitCardRuntimeGuard.bindPendingSend(equalA, 5, false, EnumFacing.EAST);
+        CircuitCardRuntimeGuard.bindPendingSend(equalB, 5, false, EnumFacing.EAST);
+        assertEquals(2, CircuitCardRuntimeGuard.getPendingSendBindingCountForTesting());
+
+        CircuitCardRuntimeGuard.removePendingSendBinding(equalA);
+        assertTrue(CircuitCardRuntimeGuard.getPendingSendBinding(equalA) == null);
+        assertTrue(CircuitCardRuntimeGuard.getPendingSendBinding(equalB) != null,
+            "Removing equal record instance A must not wipe binding for distinct instance B");
+        assertEquals(1, CircuitCardRuntimeGuard.getPendingSendBindingCountForTesting());
+
+        CircuitCardRuntimeGuard.clearPendingSendBindings(List.of(equalB));
+        assertEquals(0, CircuitCardRuntimeGuard.getPendingSendBindingCountForTesting());
+
+        // 2. P2P PendingSend retry (local cable bus has ghost == null): nested context enables
+        //    remote P2P target wrapping with strict circuit-before-insert and rollback.
+        final FakePendingSend p2pPending = new FakePendingSend("gt:gold_dust", 8L, EnumFacing.WEST);
+        final CircuitCardExecutionContext.Frame p2pFrame = CircuitCardExecutionContext.push(false, true, 15, true);
+        try {
+            CircuitCardRuntimeGuard.bindPendingSendIfContextActive(p2pPending, EnumFacing.WEST);
+        } finally {
+            CircuitCardExecutionContext.pop(p2pFrame);
+        }
+        final CircuitCardRuntimeGuard.PendingSendCircuitBinding p2pBinding =
+            CircuitCardRuntimeGuard.getPendingSendBinding(p2pPending);
+        assertTrue(p2pBinding != null);
+        assertTrue(p2pBinding.fromP2p());
+        assertEquals(15, p2pBinding.desiredCircuitConfig());
+
+        final List<String> remoteEvents = new ArrayList<>();
+        final RecordingGhostTarget remoteGhost = new RecordingGhostTarget(3, remoteEvents);
+        final RecordingExternalDelegate remoteDelegate = new RecordingExternalDelegate(remoteEvents);
+        final FakeKey goldDust = new FakeKey("gt:gold_dust");
+
+        // Simulates PatternProviderP2PTunnelPart.InputStorageApi.insert resolving remote target via
+        // MixinCircuitCardPatternProviderP2PTunnelPart (which inspects CircuitCardExecutionContext).
+        final PatternProviderTarget p2pInputStorageAdapter = new PatternProviderTarget() {
+            @Override
+            public long insert(final AEKey what, final long amount, final Actionable type) {
+                return insert(what, amount, type, PatternProviderInsertionMode.DEFAULT);
+            }
+
+            @Override
+            public long insert(final AEKey what, final long amount, final Actionable type,
+                               final PatternProviderInsertionMode insertionMode) {
+                assertTrue(CircuitCardExecutionContext.isCircuitControlActive());
+                assertTrue(CircuitCardExecutionContext.isFromP2pActive());
+                assertEquals(15, CircuitCardExecutionContext.getDesiredCircuitConfig());
+                final PatternProviderTarget wrappedRemote = CircuitCardRuntimeGuard.wrapConfiguredExternalTarget(
+                    remoteDelegate, remoteGhost, CircuitCardExecutionContext.getDesiredCircuitConfig()
+                );
+                return wrappedRemote.insert(what, amount, type);
+            }
+
+            @Override
+            public boolean containsPatternInput(final Set<AEKey> patternInputs) {
+                return false;
+            }
+
+            @Override
+            public boolean containsAnyStack() {
+                return false;
+            }
+
+            @Override
+            public boolean hasEmptySlots() {
+                return true;
+            }
+        };
+
+        // P2P retry with remote full (inserted == 0) -> rolls back remote circuit 15 -> 3.
+        remoteDelegate.nextInsertReturn = 0L;
+        assertEquals(0L, CircuitCardRuntimeGuard.insertBoundPendingSendWithCircuitGuard(
+            p2pBinding, null, p2pInputStorageAdapter, goldDust, 8L, Actionable.MODULATE,
+            PatternProviderInsertionMode.DEFAULT
+        ));
+        assertEquals(3, remoteGhost.config);
+        assertEquals(List.of("setCircuit:15", "insert:MODULATE:gt:gold_dust", "setCircuit:3"), remoteEvents);
+        assertFalse(CircuitCardExecutionContext.isCircuitControlActive());
+
+        // P2P retry succeeds -> sets remote circuit 15 strictly before insert.
+        remoteEvents.clear();
+        remoteDelegate.nextInsertReturn = 8L;
+        assertEquals(8L, CircuitCardRuntimeGuard.insertBoundPendingSendWithCircuitGuard(
+            p2pBinding, null, p2pInputStorageAdapter, goldDust, 8L, Actionable.MODULATE,
+            PatternProviderInsertionMode.DEFAULT
+        ));
+        assertEquals(15, remoteGhost.config);
+        assertEquals(List.of("setCircuit:15", "insert:MODULATE:gt:gold_dust"), remoteEvents);
+        assertFalse(CircuitCardExecutionContext.isCircuitControlActive());
+
+        CircuitCardRuntimeGuard.removePendingSendBinding(p2pPending);
+        assertEquals(0, CircuitCardRuntimeGuard.getPendingSendBindingCountForTesting());
+    }
+
+    @Test
+    void supergiantPatternProviderLogicBytecodeMatchesPendingSendMixinTargets() throws Exception {
+        final Map<String, String> fields = new HashMap<>();
+        final Map<String, Integer> invokes = new HashMap<>();
+        final Set<String> methods = new HashSet<>();
+        try (InputStream is = ae2.helpers.patternprovider.PatternProviderLogic.class.getClassLoader()
+            .getResourceAsStream("ae2/helpers/patternprovider/PatternProviderLogic.class")) {
+            assertTrue(is != null, "PatternProviderLogic.class must be present on test classpath");
+            final ClassReader reader = new ClassReader(is.readAllBytes());
+            reader.accept(new ClassVisitor(Opcodes.ASM9) {
+                @Override
+                public FieldVisitor visitField(final int access, final String name, final String descriptor,
+                                               final String signature, final Object value) {
+                    fields.put(name, descriptor);
+                    return null;
+                }
+
+                @Override
+                public MethodVisitor visitMethod(final int access, final String mName, final String mDesc,
+                                                 final String signature, final String[] exceptions) {
+                    final String methodKey = mName + mDesc;
+                    methods.add(methodKey);
+                    return new MethodVisitor(Opcodes.ASM9) {
+                        @Override
+                        public void visitMethodInsn(final int opcode, final String owner, final String name,
+                                                    final String descriptor, final boolean isInterface) {
+                            final String key = methodKey + "->" + owner + "." + name + descriptor;
+                            invokes.put(key, invokes.getOrDefault(key, 0) + 1);
+                        }
+                    };
+                }
+            }, ClassReader.SKIP_DEBUG | ClassReader.SKIP_FRAMES);
+        }
+
+        assertTrue(fields.containsKey("pendingSendList"));
+        assertTrue(methods.contains("addToSendList(Lae2/api/stacks/AEKey;JLnet/minecraft/util/EnumFacing;)V"));
+        assertTrue(methods.contains("sendStacksOut()Z"));
+        assertTrue(methods.contains("clearContent()V"));
+        assertTrue(methods.contains("readFromNBT(Lnet/minecraft/nbt/NBTTagCompound;)V"));
+
+        // Dev classpath uses it/unimi/dsi/fastutil; production shadowed jar uses ae2/shadow/fastutil.
+        final String fastutilListOwner = fields.get("pendingSendList").contains("ae2/shadow/fastutil")
+            ? "ae2/shadow/fastutil/objects/ObjectList"
+            : "it/unimi/dsi/fastutil/objects/ObjectList";
+
+        assertEquals(1, invokes.getOrDefault(
+            "addToSendList(Lae2/api/stacks/AEKey;JLnet/minecraft/util/EnumFacing;)V->"
+                + fastutilListOwner + ".add(Ljava/lang/Object;)Z",
+            0
+        ));
+        assertEquals(1, invokes.getOrDefault(
+            "sendStacksOut()Z->" + fastutilListOwner + ".get(I)Ljava/lang/Object;",
+            0
+        ));
+        assertEquals(1, invokes.getOrDefault(
+            "sendStacksOut()Z->ae2/helpers/patternprovider/PatternProviderTarget.insert(Lae2/api/stacks/AEKey;JLae2/api/config/Actionable;Lae2/api/config/PatternProviderInsertionMode;)J",
+            0
+        ));
+        assertEquals(1, invokes.getOrDefault(
+            "sendStacksOut()Z->" + fastutilListOwner + ".remove(I)Ljava/lang/Object;",
+            0
+        ));
+        assertEquals(1, invokes.getOrDefault(
+            "sendStacksOut()Z->" + fastutilListOwner + ".set(ILjava/lang/Object;)Ljava/lang/Object;",
+            0
+        ));
+    }
+
+    private record FakePendingSend(String itemId, long amount, EnumFacing direction) {
+    }
+
     private static final class FakeInput implements IPatternDetails.IInput {
         private final ae2.api.stacks.GenericStack[] possible;
         private final long multiplier;
@@ -911,6 +1214,7 @@ class CircuitCardAddonTest {
     private static final class RecordingExternalDelegate implements PatternProviderTarget {
         final List<String> events;
         long nextInsertReturn;
+        boolean throwOnInsert;
 
         private RecordingExternalDelegate(final List<String> events) {
             this.events = events;
@@ -924,6 +1228,10 @@ class CircuitCardAddonTest {
         @Override
         public long insert(final AEKey what, final long amount, final Actionable mode,
                            final PatternProviderInsertionMode insertionMode) {
+            if (this.throwOnInsert) {
+                this.events.add("insert:" + mode.name() + ":throw");
+                throw new IllegalStateException("simulated external insert failure");
+            }
             final String keyId = what instanceof FakeKey fk ? fk.id : String.valueOf(what);
             this.events.add("insert:" + mode.name() + ":" + keyId);
             return this.nextInsertReturn;

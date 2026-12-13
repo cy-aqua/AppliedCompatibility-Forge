@@ -28,6 +28,9 @@ import net.minecraft.world.World;
 import net.minecraftforge.fml.common.registry.ForgeRegistries;
 import org.jetbrains.annotations.Nullable;
 
+import java.lang.ref.Reference;
+import java.lang.ref.ReferenceQueue;
+import java.lang.ref.WeakReference;
 import java.lang.reflect.Constructor;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
@@ -57,6 +60,9 @@ public final class CircuitCardRuntimeGuard {
 
     private static final Object MISSING_FIELD_SENTINEL = new Object();
     private static final ConcurrentHashMap<Class<?>, Object> GHOST_HANDLER_FIELD_CACHE = new ConcurrentHashMap<>();
+    private static final ReferenceQueue<Object> PENDING_SEND_REF_QUEUE = new ReferenceQueue<>();
+    private static final ConcurrentHashMap<WeakIdentityKey, PendingSendCircuitBinding> PENDING_SEND_BINDINGS =
+        new ConcurrentHashMap<>();
 
     private static volatile boolean circuitCardItemResolved;
     private static volatile Item cachedCircuitCardItem;
@@ -711,6 +717,223 @@ public final class CircuitCardRuntimeGuard {
                 && pushTargetSetExternalTargetsMethod != null
                 && machinePushTargetCtor != null
                 && externalTargetCtor != null;
+        }
+    }
+
+    /**
+     * Captured circuit-control metadata bound to a {@code PatternProviderLogic.PendingSend}
+     * instance at {@code addToSendList} time so deferred {@code sendStacksOut()} retries enforce
+     * strict "set ghost circuit before insert" ordering with rollback and cleanup.
+     */
+    public record PendingSendCircuitBinding(int desiredCircuitConfig,
+                                            boolean fromP2p,
+                                            @Nullable EnumFacing direction) {
+    }
+
+    /**
+     * Binds {@code pendingSend} (keyed by weak object identity to avoid {@code record} value
+     * equality collisions and prevent memory leaks) to {@code desiredCircuitConfig} ({@code 0..32}
+     * or {@link #NO_CIRCUIT_SENTINEL} {@code -1}), P2P origin flag, and target direction.
+     */
+    public static void bindPendingSend(@Nullable final Object pendingSend,
+                                       final int desiredCircuitConfig,
+                                       final boolean fromP2p,
+                                       @Nullable final EnumFacing direction) {
+        expungeStalePendingSendBindings();
+        if (pendingSend == null) {
+            return;
+        }
+        PENDING_SEND_BINDINGS.put(
+            new WeakIdentityKey(pendingSend, PENDING_SEND_REF_QUEUE),
+            new PendingSendCircuitBinding(desiredCircuitConfig, fromP2p, direction)
+        );
+    }
+
+    /**
+     * Binds {@code pendingSend} to the active {@link CircuitCardExecutionContext} when circuit
+     * control is active.
+     */
+    public static void bindPendingSendIfContextActive(@Nullable final Object pendingSend,
+                                                      @Nullable final EnumFacing direction) {
+        if (pendingSend == null || !CircuitCardExecutionContext.isCircuitControlActive()) {
+            return;
+        }
+        bindPendingSend(
+            pendingSend,
+            CircuitCardExecutionContext.getDesiredCircuitConfig(),
+            CircuitCardExecutionContext.isFromP2pActive(),
+            direction
+        );
+    }
+
+    /**
+     * Looks up the circuit binding for a queued {@code PendingSend} instance by reference identity.
+     */
+    @Nullable
+    public static PendingSendCircuitBinding getPendingSendBinding(@Nullable final Object pendingSend) {
+        expungeStalePendingSendBindings();
+        if (pendingSend == null) {
+            return null;
+        }
+        return PENDING_SEND_BINDINGS.get(new WeakIdentityKey(pendingSend, null));
+    }
+
+    /**
+     * Removes any circuit binding for a dequeued or cleared {@code PendingSend} instance.
+     */
+    public static void removePendingSendBinding(@Nullable final Object pendingSend) {
+        expungeStalePendingSendBindings();
+        if (pendingSend == null) {
+            return;
+        }
+        PENDING_SEND_BINDINGS.remove(new WeakIdentityKey(pendingSend, null));
+    }
+
+    /**
+     * Transfers the circuit binding from a partially sent {@code PendingSend} instance to the
+     * replacement {@code PendingSend} instance stored back into {@code pendingSendList}.
+     */
+    public static void transferPendingSendBinding(@Nullable final Object previousPendingSend,
+                                                  @Nullable final Object replacementPendingSend) {
+        expungeStalePendingSendBindings();
+        if (previousPendingSend == null) {
+            return;
+        }
+        final PendingSendCircuitBinding binding = PENDING_SEND_BINDINGS.remove(
+            new WeakIdentityKey(previousPendingSend, null)
+        );
+        if (binding != null && replacementPendingSend != null) {
+            PENDING_SEND_BINDINGS.put(
+                new WeakIdentityKey(replacementPendingSend, PENDING_SEND_REF_QUEUE),
+                binding
+            );
+        }
+    }
+
+    /**
+     * Eagerly removes bindings for every {@code PendingSend} in {@code pendingSends} (called before
+     * {@code pendingSendList.clear()} in {@code clearContent()} / {@code readFromNBT()}).
+     */
+    public static void clearPendingSendBindings(@Nullable final Iterable<?> pendingSends) {
+        expungeStalePendingSendBindings();
+        if (pendingSends == null) {
+            return;
+        }
+        for (final Object pendingSend : pendingSends) {
+            if (pendingSend != null) {
+                PENDING_SEND_BINDINGS.remove(new WeakIdentityKey(pendingSend, null));
+            }
+        }
+    }
+
+    /**
+     * Guards a {@code PatternProviderLogic.sendStacksOut()} insertion with the bound circuit
+     * configuration (if any): resolves any adjacent {@link IGhostSlotConfigurable} target on
+     * {@code hostTile}'s bound direction, wraps {@code adapter} via
+     * {@link #wrapConfiguredExternalTarget}, and activates a nested
+     * {@link CircuitCardExecutionContext.Frame} so P2P {@code InputStorageApi} relays also enforce
+     * strict set-circuit-before-insert with rollback on {@code 0} / exception.
+     */
+    public static long insertPendingSendWithCircuitGuard(@Nullable final Object pendingSend,
+                                                         @Nullable final TileEntity hostTile,
+                                                         final PatternProviderTarget adapter,
+                                                         final AEKey what,
+                                                         final long amount,
+                                                         final Actionable mode,
+                                                         final PatternProviderInsertionMode insertionMode) {
+        final PendingSendCircuitBinding binding = getPendingSendBinding(pendingSend);
+        if (binding == null) {
+            return adapter.insert(what, amount, mode, insertionMode);
+        }
+        IGhostSlotConfigurable ghost = null;
+        if (hostTile != null && binding.direction() != null) {
+            final World world = hostTile.getWorld();
+            if (world != null) {
+                final BlockPos adjPos = hostTile.getPos().offset(binding.direction());
+                final TileEntity adjTile = world.isBlockLoaded(adjPos) ? world.getTileEntity(adjPos) : null;
+                ghost = findGhostCircuitTarget(adjTile, null);
+            }
+        }
+        return insertBoundPendingSendWithCircuitGuard(binding, ghost, adapter, what, amount, mode, insertionMode);
+    }
+
+    /**
+     * Core {@code sendStacksOut()} insertion guard accepting a pre-resolved
+     * {@link IGhostSlotConfigurable} (also used by offline unit tests).
+     */
+    public static long insertBoundPendingSendWithCircuitGuard(@Nullable final PendingSendCircuitBinding binding,
+                                                              @Nullable final IGhostSlotConfigurable ghostTarget,
+                                                              final PatternProviderTarget adapter,
+                                                              final AEKey what,
+                                                              final long amount,
+                                                              final Actionable mode,
+                                                              final PatternProviderInsertionMode insertionMode) {
+        if (binding == null) {
+            return adapter.insert(what, amount, mode, insertionMode);
+        }
+        final int targetCircuit = binding.desiredCircuitConfig();
+        final PatternProviderTarget guardedAdapter =
+            ghostTarget != null && !isAlreadyCircuitWrappedExternal(adapter)
+                ? wrapConfiguredExternalTarget(adapter, ghostTarget, targetCircuit)
+                : adapter;
+        final CircuitCardExecutionContext.Frame frame = CircuitCardExecutionContext.push(
+            false, true, targetCircuit, binding.fromP2p()
+        );
+        syncAe2GtAddonActiveCircuit(targetCircuit);
+        try {
+            return guardedAdapter.insert(what, amount, mode, insertionMode);
+        } finally {
+            CircuitCardExecutionContext.pop(frame);
+            final int restored = CircuitCardExecutionContext.isCircuitControlActive()
+                ? CircuitCardExecutionContext.getDesiredCircuitConfig()
+                : NO_CIRCUIT_SENTINEL;
+            syncAe2GtAddonActiveCircuit(restored);
+        }
+    }
+
+    public static int getPendingSendBindingCountForTesting() {
+        expungeStalePendingSendBindings();
+        return PENDING_SEND_BINDINGS.size();
+    }
+
+    public static void clearAllPendingSendBindingsForTesting() {
+        PENDING_SEND_BINDINGS.clear();
+        while (PENDING_SEND_REF_QUEUE.poll() != null) {
+            // Drain queue.
+        }
+    }
+
+    private static void expungeStalePendingSendBindings() {
+        Reference<?> ref;
+        while ((ref = PENDING_SEND_REF_QUEUE.poll()) != null) {
+            PENDING_SEND_BINDINGS.remove(ref);
+        }
+    }
+
+    private static final class WeakIdentityKey extends WeakReference<Object> {
+        private final int identityHash;
+
+        private WeakIdentityKey(final Object referent, @Nullable final ReferenceQueue<Object> queue) {
+            super(referent, queue);
+            this.identityHash = System.identityHashCode(referent);
+        }
+
+        @Override
+        public int hashCode() {
+            return this.identityHash;
+        }
+
+        @Override
+        public boolean equals(final Object obj) {
+            if (this == obj) {
+                return true;
+            }
+            if (!(obj instanceof WeakIdentityKey other)) {
+                return false;
+            }
+            final Object mine = this.get();
+            final Object theirs = other.get();
+            return mine != null && mine == theirs;
         }
     }
 

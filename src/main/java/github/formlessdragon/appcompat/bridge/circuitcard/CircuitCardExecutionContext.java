@@ -27,14 +27,17 @@ public final class CircuitCardExecutionContext {
         private final Frame previous;
         private final boolean circuitControlActive;
         private final int desiredCircuitConfig;
+        private final boolean fromP2p;
         private IdentityHashMap<Object, Boolean> appliedExternalTargets;
 
         private Frame(@Nullable final Frame previous,
                       final boolean circuitControlActive,
-                      final int desiredCircuitConfig) {
+                      final int desiredCircuitConfig,
+                      final boolean fromP2p) {
             this.previous = previous;
             this.circuitControlActive = circuitControlActive;
             this.desiredCircuitConfig = desiredCircuitConfig;
+            this.fromP2p = fromP2p;
         }
 
         public boolean isCircuitControlActive() {
@@ -43,6 +46,10 @@ public final class CircuitCardExecutionContext {
 
         public int getDesiredCircuitConfig() {
             return this.desiredCircuitConfig;
+        }
+
+        public boolean isFromP2p() {
+            return this.fromP2p;
         }
 
         public boolean isResetToNoCircuit() {
@@ -89,8 +96,19 @@ public final class CircuitCardExecutionContext {
     public static Frame push(final boolean topLevel,
                              final boolean circuitControlActive,
                              final int desiredCircuitConfig) {
+        return push(topLevel, circuitControlActive, desiredCircuitConfig, false);
+    }
+
+    /**
+     * Pushes a frame for a top-level or nested push/probe call, recording whether it originated
+     * from a Pattern Provider P2P tunnel path.
+     */
+    public static Frame push(final boolean topLevel,
+                             final boolean circuitControlActive,
+                             final int desiredCircuitConfig,
+                             final boolean fromP2p) {
         final Frame prev = topLevel ? null : ACTIVE_FRAME.get();
-        final Frame next = new Frame(prev, circuitControlActive, desiredCircuitConfig);
+        final Frame next = new Frame(prev, circuitControlActive, desiredCircuitConfig, fromP2p);
         ACTIVE_FRAME.set(next);
         return next;
     }
@@ -126,6 +144,11 @@ public final class CircuitCardExecutionContext {
     public static boolean isResetToNoCircuitActive() {
         final Frame frame = ACTIVE_FRAME.get();
         return frame != null && frame.isResetToNoCircuit();
+    }
+
+    public static boolean isFromP2pActive() {
+        final Frame frame = ACTIVE_FRAME.get();
+        return frame != null && frame.isFromP2p();
     }
 
     public static void setPendingMachineBackup(@Nullable final OptionalInt backup) {
