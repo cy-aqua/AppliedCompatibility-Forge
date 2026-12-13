@@ -367,6 +367,47 @@ class PatternHatchPhase3Test {
         assertLangHasKey("assets/appliedenergistics2/lang/zh_cn.lang", PatternHatchUiBuilder.LANG_WORKING_DISABLED);
     }
 
+    @Test
+    void emptyHintUsesHighContrastLightTextAndCenteredDarkBackdropCoveringGridSeam() throws Exception {
+        // High-contrast opaque light text + translucent dark backdrop.
+        Assertions.assertEquals(0xFFE6E6E6, PatternHatchClientRender.EMPTY_TEXT_COLOR);
+        Assertions.assertEquals(0xC01E1E1E, PatternHatchClientRender.EMPTY_BG_COLOR);
+
+        // 5x4 grid (90x72) at (6, 26) with typical "无滞留" width (~27px) and MC FONT_HEIGHT=9.
+        int gridX = BufferedMaterialsLayout.LEFT_PAD;
+        int gridY = BufferedMaterialsLayout.ITEM_GRID_Y;
+        int gridW = BufferedMaterialsLayout.GRID_WIDTH;
+        int gridH = BufferedMaterialsLayout.DEFAULT_ROWS * BufferedMaterialsLayout.CELL_SIZE;
+        int[] bounds = PatternHatchClientRender.computeEmptyHintBounds(gridX, gridY, gridW, gridH, 27, 9);
+        int bgX = bounds[0];
+        int bgY = bounds[1];
+        int bgW = bounds[2];
+        int bgH = bounds[3];
+        int textX = bounds[4];
+        int textY = bounds[5];
+
+        Assertions.assertEquals(39, bgW);
+        Assertions.assertEquals(15, bgH);
+        Assertions.assertEquals(31, bgX);
+        Assertions.assertEquals(54, bgY);
+        Assertions.assertEquals(37, textX);
+        Assertions.assertEquals(57, textY);
+
+        // Backdrop fully encloses text and covers the horizontal seam between row 1 and row 2 (gridY + 36 = 62).
+        Assertions.assertTrue(bgX <= textX && bgX + bgW >= textX + 27);
+        Assertions.assertTrue(bgY <= textY && bgY + bgH >= textY + 9);
+        int seamY = gridY + 2 * BufferedMaterialsLayout.CELL_SIZE;
+        Assertions.assertTrue(bgY < seamY && bgY + bgH > seamY);
+
+        // Long text clamps backdrop inside grid with >= 2px margin on each side.
+        int[] clamped = PatternHatchClientRender.computeEmptyHintBounds(gridX, gridY, gridW, gridH, 120, 9);
+        Assertions.assertEquals(gridW - 4, clamped[2]);
+        Assertions.assertEquals(gridX + 2, clamped[0]);
+
+        assertLangHasKey("assets/appliedenergistics2/lang/en_us.lang", "appcompat.pattern_hatch.panel.buffered.empty");
+        assertLangHasKey("assets/appliedenergistics2/lang/zh_cn.lang", "appcompat.pattern_hatch.panel.buffered.empty");
+    }
+
     private static List<String> extractLangKeys(RichText richText) throws Exception {
         Field elementsField = RichText.class.getDeclaredField("elements");
         elementsField.setAccessible(true);

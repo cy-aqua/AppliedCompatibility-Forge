@@ -27,7 +27,10 @@ public final class PatternHatchClientRender {
 
     private static final int HOVER_HIGHLIGHT_COLOR = 0x80FFFFFF;
     private static final int SECTION_TEXT_COLOR = 0x404040;
-    private static final int EMPTY_TEXT_COLOR = 0x707070;
+    static final int EMPTY_TEXT_COLOR = 0xFFE6E6E6;
+    static final int EMPTY_BG_COLOR = 0xC01E1E1E;
+    static final int EMPTY_BG_PAD_X = 6;
+    static final int EMPTY_BG_PAD_Y = 3;
     private static final int TRACK_BG = 0xFF555555;
     private static final int TRACK_BORDER_DARK = 0xFF373737;
     private static final int TRACK_BORDER_LIGHT = 0xFFFFFFFF;
@@ -101,12 +104,65 @@ public final class PatternHatchClientRender {
         }
     }
 
-    /** Draws a subtle "Empty" label centered inside a section matrix when no entries exist. */
+    /**
+     * Draws a high-contrast "Empty" / "无滞留" label with a centered semi-transparent dark backdrop
+     * and drop shadow inside an empty section matrix so slot borders never obscure the text.
+     */
     public static void drawEmptyHint(int gridX, int gridY, int gridW, int gridH) {
         FontRenderer fr = Minecraft.getMinecraft().fontRenderer;
+        if (fr == null) {
+            return;
+        }
         String text = I18n.format("appcompat.pattern_hatch.panel.buffered.empty");
-        int w = fr.getStringWidth(text);
-        fr.drawString(text, gridX + (gridW - w) / 2, gridY + (gridH - fr.FONT_HEIGHT) / 2, EMPTY_TEXT_COLOR, false);
+        if (text == null || text.isEmpty()) {
+            return;
+        }
+        int textW = fr.getStringWidth(text);
+        int[] bounds = computeEmptyHintBounds(gridX, gridY, gridW, gridH, textW, fr.FONT_HEIGHT);
+        int bgX = bounds[0];
+        int bgY = bounds[1];
+        int bgW = bounds[2];
+        int bgH = bounds[3];
+        int textX = bounds[4];
+        int textY = bounds[5];
+
+        boolean wasLighting = GL11.glIsEnabled(GL11.GL_LIGHTING);
+        boolean wasDepth = GL11.glIsEnabled(GL11.GL_DEPTH_TEST);
+        boolean wasBlend = GL11.glIsEnabled(GL11.GL_BLEND);
+        boolean wasAlpha = GL11.glIsEnabled(GL11.GL_ALPHA_TEST);
+        boolean wasTexture2D = GL11.glIsEnabled(GL11.GL_TEXTURE_2D);
+        GL11.glPushAttrib(GL11.GL_ENABLE_BIT | GL11.GL_CURRENT_BIT | GL11.GL_COLOR_BUFFER_BIT);
+        try {
+            GlStateManager.disableLighting();
+            GlStateManager.disableDepth();
+            GlStateManager.enableBlend();
+            if (bgW > 0 && bgH > 0) {
+                GuiDraw.drawRect(bgX, bgY, bgW, bgH, EMPTY_BG_COLOR);
+            }
+            GlStateManager.enableTexture2D();
+            GlStateManager.enableAlpha();
+            GlStateManager.enableBlend();
+            GlStateManager.color(1.0f, 1.0f, 1.0f, 1.0f);
+            fr.drawStringWithShadow(text, textX, textY, EMPTY_TEXT_COLOR);
+        } finally {
+            restoreGlEnableState(wasLighting, wasDepth, wasBlend, wasAlpha, wasTexture2D);
+            GlStateManager.resetColor();
+            GL11.glPopAttrib();
+        }
+    }
+
+    /**
+     * Computes centered backdrop rectangle and text coordinates for {@link #drawEmptyHint}:
+     * {@code [bgX, bgY, bgW, bgH, textX, textY]}.
+     */
+    static int[] computeEmptyHintBounds(int gridX, int gridY, int gridW, int gridH, int textW, int fontHeight) {
+        int bgW = Math.min(Math.max(0, gridW - 4), Math.max(0, textW) + EMPTY_BG_PAD_X * 2);
+        int bgH = Math.min(Math.max(0, gridH - 4), Math.max(0, fontHeight) + EMPTY_BG_PAD_Y * 2);
+        int bgX = gridX + (gridW - bgW) / 2;
+        int bgY = gridY + (gridH - bgH) / 2;
+        int textX = gridX + (gridW - textW) / 2;
+        int textY = gridY + (gridH - fontHeight) / 2;
+        return new int[] { bgX, bgY, bgW, bgH, textX, textY };
     }
 
     /** Draws a thin (6px) vertical scrollbar with proportional thumb. */
