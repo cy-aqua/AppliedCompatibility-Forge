@@ -64,6 +64,17 @@ public final class LegacyStorageProvider implements IStorageProvider {
         if (storageMounts == null || this.provider == null) {
             return;
         }
+        if (this.provider instanceof QuantumAccessHatchBridge quantumHatch) {
+            if (quantumHatch.appcompat$getControllerKind() == QuantumAccessHatchBridge.CONTROLLER_NONE) {
+                quantumHatch.appcompat$bindFastAdapter(null);
+                return;
+            }
+            final QuantumAccessStorageAdapter fastAdapter = new QuantumAccessStorageAdapter(
+                new GtliteQuantumStorageBackend(quantumHatch, this.description));
+            quantumHatch.appcompat$bindFastAdapter(fastAdapter);
+            storageMounts.mount(fastAdapter, quantumHatch.appcompat$getPriority());
+            return;
+        }
         final IItemStorageChannel itemChannel = resolveItemChannel();
         if (itemChannel != null) {
             mountChannel(storageMounts, itemChannel);
@@ -152,9 +163,15 @@ public final class LegacyStorageProvider implements IStorageProvider {
 
         @Override
         public boolean isStickyStorageFor(final AEKey what, final IActionSource source) {
-            return what != null
-                && GtceuAeKeyBridge.matchesChannel(this.channel, what)
-                && this.handler.isSticky();
+            if (what == null || !GtceuAeKeyBridge.matchesChannel(this.channel, what) || !this.handler.isSticky()) {
+                return false;
+            }
+            final AccessRestriction access = this.handler.getAccess();
+            if (access == null || !access.hasPermission(AccessRestriction.WRITE)) {
+                return false;
+            }
+            final T probe = castStack(GtceuAeKeyBridge.toOldStack(what, 1L));
+            return this.handler.isPrioritized(probe);
         }
 
         @Override

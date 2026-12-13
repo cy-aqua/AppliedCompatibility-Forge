@@ -15,7 +15,14 @@
     "MixinPatternInputMirrorUI",
     "MixinMultiblockPartSharedControllers",
     "MixinStockingBusSharedControllers",
-    "MixinStockingHatchSharedControllers"
+    "MixinStockingHatchSharedControllers",
+    "MixinQuantumStorageHashKey",
+    "MixinQuantumStorageHandler",
+    "MixinQuantumAccessHatch",
+    "MixinQuantumStorageFluidHandler",
+    "MixinMultiblockQuantumChest",
+    "MixinMultiblockQuantumTank",
+    "MixinPriorityTunerItem"
   ],
   "client": [],
   "server": [],
