@@ -1,5 +1,31 @@
 .gradle/
 build/
 run/
-local-maven
-build
+out/
+bin/
+local-maven/
+logs/
+saves/
+crash-reports/
+
+# IDE & editor files
+.vscode/
+.idea/
+*.iml
+.project
+.classpath
+
+# Build artifacts & temporary files (keep Gradle wrapper)
+*.jar
+!gradle/wrapper/gradle-wrapper.jar
+*.tmp
+*.log
+*.log.gz
+
+# Secrets & local env
+.env
+.env.*
+*.secret
+*.key
+*.p12
+*.keystore

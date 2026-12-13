@@ -16,3 +16,19 @@ two-argument inventory callback, use the native AE2S label renderer, implement
 window-scoped fluid synchronization, and guard capacity arithmetic and no-op
 mutations. The source lock records the original imported file hashes, before
 these adaptations.
+
+## Custom GUI Textures (Forge Edition)
+
+The original GUI overlay and badge textures located under
+`src/main/resources/assets/appcompat/textures/gui/`:
+
+- `btn_refund_materials_overlay.png`
+- `btn_buffered_materials_overlay.png`
+- `btn_locate_master_overlay.png`
+- `readonly_badge.png`
+- `overlay/supergiant_pattern_overlay.png`
+
+are original works created by `cy-aqua` and AppliedCompatibility (Forge Edition)
+contributors, and are licensed under
+[CC BY-NC-SA 3.0](https://creativecommons.org/licenses/by-nc-sa/3.0/) to match
+Applied Energistics 2's texture asset license.

@@ -60,7 +60,7 @@ version = propertyString('mod_version')
 group = propertyString('root_package')
 
 base {
-archivesName = propertyString('mod_name')
+    archivesName = findProperty('archives_base_name')?.toString()?.trim() ?: 'AppliedCompatibility'
 }
 
 java {
@@ -76,19 +76,22 @@ java {
 }
 
 repositories {
-    maven { url = uri('D:/project/Applied-Rediscovered-Work/Supergiant-Forge/local-maven'); metadataSources { mavenPom(); artifact() } }
+    def siblingLocalMaven = file('../Supergiant-Forge/local-maven')
+    if (siblingLocalMaven.isDirectory()) {
+        maven { url = siblingLocalMaven.toURI(); metadataSources { mavenPom(); artifact() } }
+    }
     mavenCentral()
     maven { url = 'https://maven.neoforged.net/releases' }
     maven { url = 'https://maven.minecraftforge.net/' }
-    // Optional offline mirror of unchanged official artifacts, populated only on this machine.
+    // Optional offline mirror of unchanged official artifacts, populated only on local workspaces.
     // Normal checkouts resolve the same coordinates from the repositories above.
-    if (file('local-maven').isDirectory()) {
+    if (file('local-maven').isDirectory() && siblingLocalMaven.isDirectory()) {
     exclusiveContent {
         forRepository {
             maven {
                 name = 'Stage2OfficialArtifacts'
                 metadataSources { gradleMetadata(); mavenPom(); artifact() }
-                url = uri('D:/project/Applied-Rediscovered-Work/Supergiant-Forge/local-maven')
+                url = siblingLocalMaven.toURI()
             }
         }
         filter {

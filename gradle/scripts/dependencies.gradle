@@ -1,27 +1,65 @@
 apply from: 'gradle/scripts/helpers.gradle'
 
-def local = 'D:/project/Applied-Rediscovered-Work'
+def local = providers.gradleProperty('workspaceRoot')
+    .getOrElse(rootProject.projectDir.parentFile.absolutePath.replace('\\', '/'))
 def gtlite = "${local}/gtlite-minimal-test/mods"
+
+def resolveSupergiantJar = {
+    def configured = providers.gradleProperty('supergiantJar').orNull
+    if (configured != null && !configured.trim().isEmpty()) {
+        return file(configured.trim())
+    }
+    def libsDir = file("${local}/Supergiant-Forge/build/libs")
+    if (libsDir.isDirectory()) {
+        def devJars = libsDir.listFiles({ dir, name ->
+            name.startsWith('AppliedEnergistics2-Supergiant-') && name.endsWith('-dev.jar')
+        } as FilenameFilter)
+        if (devJars != null && devJars.length > 0) {
+            return devJars.sort { a, b -> b.lastModified() <=> a.lastModified() }[0]
+        }
+        def allJars = libsDir.listFiles({ dir, name ->
+            name.startsWith('AppliedEnergistics2-Supergiant-') && name.endsWith('-all.jar')
+        } as FilenameFilter)
+        if (allJars != null && allJars.length > 0) {
+            return allJars.sort { a, b -> b.lastModified() <=> a.lastModified() }[0]
+        }
+    }
+    return file("${local}/Supergiant-Forge/build/libs/AppliedEnergistics2-Supergiant-dev.jar")
+}
 
 dependencies {
     // Mixin comes from MixinBooter on Forge 1.12 (already in the list below).
 
     // Everything binds to the jars that will actually run next to us.
     // Pin the bridge compilation to the same freshly built runtime artifact used for deployment.
-    def supergiantJar = providers.gradleProperty('supergiantJar').getOrElse("${local}/Supergiant-Forge/build/libs/AppliedEnergistics2-Supergiant-1.1.3+bf83f5b6a-all.jar")
-    compileOnly files(supergiantJar)
+    compileOnly files(resolveSupergiantJar())
     compileOnly files("$gtlite/gregtech-1.12.2-master-#2901.jar")
     compileOnly files("$gtlite/HadEnoughItems_1.12.2-4.38.1.jar")
     compileOnly files("$gtlite/theoneprobe-1.12-1.4.28.jar")
     compileOnly files("$gtlite/CodeChickenLib-1.12.2-3.2.3.358-universal.jar")
     compileOnly files("$gtlite/modularui-3.1.6.jar")
-compileOnly files("$gtlite/gtlitecore-1.0.0.jar")
+    compileOnly files("$gtlite/gtlitecore-1.0.0.jar")
     compileOnly files("$gtlite/!mixinbooter-10.7.jar")
 
     compileOnly 'com.google.code.findbugs:jsr305:3.0.2'
-    compileOnly files('D:/project/Applied-Rediscovered-Work/.gradle/caches/modules-2/files-2.1/it.unimi.dsi/fastutil/8.5.18/a6cff377eecc19c2037bf31568a6d7106b50ba1f/fastutil-8.5.18.jar')
-    compileOnly files('D:/project/Applied-Rediscovered-Work/.gradle/caches/modules-2/files-2.1/org.ow2.asm/asm/9.9.1/2ceea6ab43bcae1979b2a6d85fc0ca429877e5ab/asm-9.9.1.jar')
-    compileOnly files('D:/project/Applied-Rediscovered-Work/.gradle/caches/modules-2/files-2.1/org.jspecify/jspecify/1.0.0/7425a601c1c7ec76645a78d22b8c6a627edee507/jspecify-1.0.0.jar')
+    def localFastutil = file("${local}/.gradle/caches/modules-2/files-2.1/it.unimi.dsi/fastutil/8.5.18/a6cff377eecc19c2037bf31568a6d7106b50ba1f/fastutil-8.5.18.jar")
+    if (localFastutil.isFile()) {
+        compileOnly files(localFastutil)
+    } else {
+        compileOnly 'it.unimi.dsi:fastutil:8.5.18'
+    }
+    def localAsm = file("${local}/.gradle/caches/modules-2/files-2.1/org.ow2.asm/asm/9.9.1/2ceea6ab43bcae1979b2a6d85fc0ca429877e5ab/asm-9.9.1.jar")
+    if (localAsm.isFile()) {
+        compileOnly files(localAsm)
+    } else {
+        compileOnly 'org.ow2.asm:asm:9.9.1'
+    }
+    def localJspecify = file("${local}/.gradle/caches/modules-2/files-2.1/org.jspecify/jspecify/1.0.0/7425a601c1c7ec76645a78d22b8c6a627edee507/jspecify-1.0.0.jar")
+    if (localJspecify.isFile()) {
+        compileOnly files(localJspecify)
+    } else {
+        compileOnly 'org.jspecify:jspecify:1.0.0'
+    }
 
     testImplementation 'org.junit.jupiter:junit-jupiter:6.0.3'
     testRuntimeOnly 'org.junit.platform:junit-platform-launcher'

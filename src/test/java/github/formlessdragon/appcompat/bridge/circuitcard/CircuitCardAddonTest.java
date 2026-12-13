@@ -435,7 +435,7 @@ class CircuitCardAddonTest {
     @Test
     void bytecodeTargetsMatchAe2GtAddonProductionJarWhenPresent() throws Exception {
         final Path addonJar = Paths.get(
-            "D:/project/Applied-Rediscovered-Work/gtlite-minimal-test/stage5/full/mods/ae2gtaddon-1.1.0-java21.jar"
+            "../gtlite-minimal-test/stage5/full/mods/ae2gtaddon-1.1.0-java21.jar"
         );
         if (!Files.isRegularFile(addonJar)) {
             return;

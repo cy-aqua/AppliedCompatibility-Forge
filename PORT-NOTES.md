@@ -25,7 +25,7 @@ A Forge 14.23.5.2860 build needs all of the following, in this order:
 3. **GameFixerUpper.** The S2.5 instance already runs GameFixerUpper; nothing to add in the mod,
    but the mod must not assume Cleanroom's optional-interface stripping.
 4. **AE2 API.** Replace `modImplementation("com.github.FormlessDragon:Applied-Energistics-2-Supergiant:v1.1.0:dev")`
-   with `compileOnly files("D:/project/Applied-Rediscovered-Work/Supergiant-Forge/build/libs/AppliedEnergistics2-Supergiant-1.1.3+70d589ef5-all.jar")`
+   with `compileOnly files("<workspace>/Supergiant-Forge/build/libs/AppliedEnergistics2-Supergiant-1.1.3+70d589ef5-all.jar")`
    so the API surface matches the jar that will actually run (that jar already carries
    `appeng.api.*` plus the relocated `ae2.shadow.fastutil`).
 5. **fastutil.** If any ported class references `it.unimi.dsi.fastutil`, compile against the same
@@ -34,7 +34,7 @@ A Forge 14.23.5.2860 build needs all of the following, in this order:
    signature-mismatch trap called out in the task.
 6. **Dependency availability.** ~30 `curse.maven:`/JitPack artifacts must resolve. With
    `maven.neoforged.net` timing out and only the Supergiant-Forge portion of
-   `D:\project\Applied-Rediscovered-Work\.gradle` cached, an offline build cannot compile them;
+   `<workspace>\.gradle` cached, an offline build cannot compile them;
    a first build needs working network to the CurseMaven/JitPack hosts.
 
 ## Next steps (in order)
@@ -88,8 +88,8 @@ separate jar that is either absent from both caches or present without resolvabl
     net/lenni0451/commons/httpclient/exceptions/HttpRequestException
 
 The first three were satisfied from the caches by adding them to the buildscript classpath; the
-`net.lenni0451` family keeps growing, and neither `C:\Users\25102\.gradle` nor
-`D:\project\Applied-Rediscovered-Work\.gradle` holds the full set.
+`net.lenni0451` family keeps growing, and neither `<user-home>\.gradle` nor
+`<workspace>\.gradle` holds the full set.
 
 Two ways out, in order of preference:
 

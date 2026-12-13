@@ -184,7 +184,7 @@ class YmAdditionsGuardTest {
     @Test
     void bytecodeTargetsMatchUnmodifiedYmAdditionsProductionJarWhenPresent() throws Exception {
         final Path ymaJar = Paths.get(
-            "D:/project/Applied-Rediscovered-Work/gtlite-minimal-test/stage5/full/mods/ymadditions-0.0.0+61f6c5b.jar"
+            "../gtlite-minimal-test/stage5/full/mods/ymadditions-0.0.0+61f6c5b.jar"
         );
         if (!Files.isRegularFile(ymaJar)) {
             return;
@@ -240,14 +240,11 @@ class YmAdditionsGuardTest {
             transformers[0]
         );
 
-        assertTrue(YmAdditionsBootstrapCompat.isCleanroomYmAdditionsJar(
-            Paths.get("D:/project/Applied-Rediscovered-Work/gtlite-minimal-test/stage5/full/mods/ymadditions-0.0.0+61f6c5b.jar").toFile()
-        ) || !Files.isRegularFile(
-            Paths.get("D:/project/Applied-Rediscovered-Work/gtlite-minimal-test/stage5/full/mods/ymadditions-0.0.0+61f6c5b.jar")
-        ));
-
-        final Path modsDir = Paths.get("D:/project/Applied-Rediscovered-Work/gtlite-minimal-test/stage5/full/mods");
+        final Path modsDir = Paths.get("../gtlite-minimal-test/stage5/full/mods");
         final Path ymaJar = modsDir.resolve("ymadditions-0.0.0+61f6c5b.jar");
+        assertTrue(YmAdditionsBootstrapCompat.isCleanroomYmAdditionsJar(ymaJar.toFile())
+            || !Files.isRegularFile(ymaJar));
+
         if (Files.isRegularFile(ymaJar)) {
             final java.util.List<String> ignored = new java.util.ArrayList<>();
             ignored.add("ymadditions-0.0.0+61f6c5b.jar");
