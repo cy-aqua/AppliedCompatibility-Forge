@@ -1,0 +1,20 @@
+{
+  "required": false,
+  "minVersion": "0.8",
+  "package": "github.formlessdragon.appcompat.mixin.circuitcard",
+  "plugin": "github.formlessdragon.appcompat.mixin.circuitcard.CircuitCardMixinPlugin",
+  "compatibilityLevel": "JAVA_21",
+  "mixins": [
+    "MixinCircuitConfiguredBatchTarget",
+    "MixinCircuitConfiguredCraftingMachine",
+    "MixinCircuitConfiguredExternalTarget",
+    "MixinCircuitCardPatternProviderLogic",
+    "MixinCircuitCardPatternProviderP2PTunnelPart"
+  ],
+  "client": [
+    "MixinCircuitCardProcessingEncodingPanel",
+    "MixinCircuitCardExtendedProcessingEncodingPanel"
+  ],
+  "server": [],
+  "setSourceFile": true
+}

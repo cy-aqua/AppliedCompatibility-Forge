@@ -83,6 +83,7 @@ public final class AppCompatMixinDecisions {
             case "recipehandler" -> recipehandlerLoaded;
             case "moremekasuitmodules" -> moreMekaSuitModulesLoaded;
             case "ymadditions" -> isModLoaded("ymadditions");
+            case "circuitcard" -> isModLoaded("ae2gtaddon");
             default -> true;
         };
     }

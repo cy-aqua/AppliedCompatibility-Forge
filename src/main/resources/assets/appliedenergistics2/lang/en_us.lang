@@ -60,3 +60,7 @@ appcompat.quantum_access_hatch.status.online_paused=§aME Online §7· §eArray 
 appcompat.quantum_access_hatch.status.offline_paused=§cME Offline §7· §eArray Paused (Hidden)
 appcompat.quantum_access_hatch.status.online_unformed=§aME Online §7· §7Multiblock Unformed
 appcompat.quantum_access_hatch.status.offline_unformed=§cME Offline §7· §7Multiblock Unformed
+gui.tooltips.appcompat.WriteCircuitEnabled=Write Programmed Circuit
+gui.tooltips.appcompat.WriteCircuitEnabledDesc=Include programmed circuits when importing processing recipes from HEI.
+gui.tooltips.appcompat.WriteCircuitDisabled=Do Not Write Programmed Circuit
+gui.tooltips.appcompat.WriteCircuitDisabledDesc=Exclude programmed circuits when importing processing recipes from HEI.

@@ -1,0 +1,730 @@
+package github.formlessdragon.appcompat.bridge.circuitcard;
+
+import ae2.api.config.Actionable;
+import ae2.api.config.PatternProviderInsertionMode;
+import ae2.api.crafting.IPatternDetails;
+import ae2.api.implementations.blockentities.ICraftingMachine;
+import ae2.api.implementations.blockentities.PatternContainerGroup;
+import ae2.api.stacks.AEKey;
+import ae2.api.stacks.AEKeyType;
+import ae2.api.stacks.KeyCounter;
+import ae2.client.gui.Icon;
+import ae2.client.gui.widgets.ToggleButton;
+import ae2.helpers.patternprovider.PatternProviderTarget;
+import com.google.gson.JsonArray;
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
+import github.formlessdragon.appcompat.AppCompatCircuitCardMixinLoader;
+import github.formlessdragon.appcompat.AppCompatMixinDecisions;
+import github.formlessdragon.appcompat.mixin.circuitcard.CircuitCardMixinPlugin;
+import gregtech.api.capability.impl.GhostCircuitItemStackHandler;
+import net.minecraft.item.ItemStack;
+import net.minecraft.nbt.NBTBase;
+import net.minecraft.nbt.NBTTagCompound;
+import net.minecraft.network.PacketBuffer;
+import net.minecraft.util.EnumFacing;
+import net.minecraft.util.ResourceLocation;
+import net.minecraft.util.math.BlockPos;
+import net.minecraft.util.text.ITextComponent;
+import net.minecraft.util.text.TextComponentString;
+import net.minecraft.util.text.TextComponentTranslation;
+import net.minecraft.world.World;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import org.objectweb.asm.ClassReader;
+import org.objectweb.asm.ClassVisitor;
+import org.objectweb.asm.FieldVisitor;
+import org.objectweb.asm.MethodVisitor;
+import org.objectweb.asm.Opcodes;
+import sun.misc.Unsafe;
+
+import java.io.InputStream;
+import java.io.InputStreamReader;
+import java.lang.reflect.Field;
+import java.lang.reflect.Method;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.OptionalInt;
+import java.util.Set;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.jar.JarEntry;
+import java.util.jar.JarFile;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+/**
+ * Offline regression suite for optional {@code appcompat.circuit-card.mixin.json} (item:80).
+ */
+class CircuitCardAddonTest {
+
+    @TempDir
+    Path tempDir;
+
+    @AfterEach
+    void tearDown() {
+        CircuitCardMixinPlugin.setModLoadedSupplierForTesting(null);
+        CircuitEncodingPreferenceStore.resetForTesting(null);
+        CircuitCardRuntimeGuard.setTestOverrides(null, null);
+        CircuitCardExecutionContext.clearAllForTesting();
+    }
+
+    @Test
+    void gatingLoaderAndPluginRespectAe2GtAddonPresenceAndAbsence() throws Exception {
+        final CircuitCardMixinPlugin plugin = new CircuitCardMixinPlugin();
+        final AppCompatCircuitCardMixinLoader loader = new AppCompatCircuitCardMixinLoader();
+
+        assertEquals(1, loader.getMixinConfigs().size());
+        assertEquals("appcompat.circuit-card.mixin.json", loader.getMixinConfigs().get(0));
+
+        // Absent: zero impact.
+        CircuitCardMixinPlugin.setModLoadedSupplierForTesting(() -> false);
+        assertFalse(CircuitCardMixinPlugin.isAe2GtAddonLoaded());
+        assertFalse(loader.shouldMixinConfigQueue("appcompat.circuit-card.mixin.json"));
+        assertFalse(plugin.shouldApplyMixin(
+            "com.formlessDragon.ae2gtaddon.integration.gregtech.GregTechCircuitPatternDetails$CircuitConfiguredBatchTarget",
+            "github.formlessdragon.appcompat.mixin.circuitcard.MixinCircuitConfiguredBatchTarget"
+        ));
+
+        // Present: queued and applied.
+        CircuitCardMixinPlugin.setModLoadedSupplierForTesting(() -> true);
+        assertTrue(CircuitCardMixinPlugin.isAe2GtAddonLoaded());
+        assertTrue(loader.shouldMixinConfigQueue("appcompat.circuit-card.mixin.json"));
+        assertFalse(loader.shouldMixinConfigQueue("appcompat.other.mixin.json"));
+        assertTrue(plugin.shouldApplyMixin(
+            "com.formlessDragon.ae2gtaddon.integration.gregtech.GregTechCircuitPatternDetails$CircuitConfiguredBatchTarget",
+            "github.formlessdragon.appcompat.mixin.circuitcard.MixinCircuitConfiguredBatchTarget"
+        ));
+
+        // Outside Forge runtime, safely false.
+        CircuitCardMixinPlugin.setModLoadedSupplierForTesting(null);
+        assertFalse(CircuitCardMixinPlugin.isAe2GtAddonLoaded());
+        assertFalse(AppCompatMixinDecisions.shouldApply("circuitcard.MixinCircuitConfiguredBatchTarget"));
+
+        // Verify JSON structure.
+        try (InputStream is = CircuitCardAddonTest.class.getClassLoader()
+            .getResourceAsStream("appcompat.circuit-card.mixin.json")) {
+            assertTrue(is != null, "appcompat.circuit-card.mixin.json must exist on classpath");
+            final JsonObject root = new JsonParser()
+                .parse(new InputStreamReader(is, StandardCharsets.UTF_8))
+                .getAsJsonObject();
+            assertFalse(root.get("required").getAsBoolean(), "Optional module must have required=false");
+            assertEquals("github.formlessdragon.appcompat.mixin.circuitcard", root.get("package").getAsString());
+            assertEquals(
+                "github.formlessdragon.appcompat.mixin.circuitcard.CircuitCardMixinPlugin",
+                root.get("plugin").getAsString()
+            );
+            final JsonArray mixins = root.getAsJsonArray("mixins");
+            assertEquals(5, mixins.size());
+            final JsonArray client = root.getAsJsonArray("client");
+            assertEquals(2, client.size());
+        }
+    }
+
+    @Test
+    void toggleDefaultsToGreenPersistsAcrossRestartAndRestylesButton() throws Exception {
+        final Path prefFile = tempDir.resolve("appcompat-client.properties");
+        CircuitEncodingPreferenceStore.resetForTesting(prefFile);
+
+        // Fresh default: green (writeProgrammedCircuit = true, ignoreCircuit = false).
+        assertTrue(CircuitEncodingPreferenceStore.isWriteProgrammedCircuit());
+        assertFalse(CircuitEncodingPreferenceStore.isIgnoreCircuit());
+
+        final AtomicBoolean containerIgnoreCircuit = new AtomicBoolean(false);
+        final ToggleButton button = createHeadlessToggleButton(
+            Icon.S_SUBSTITUTION_DISABLED,
+            Icon.S_SUBSTITUTION_ENABLED,
+            containerIgnoreCircuit::set
+        );
+
+        CircuitCardUiHelper.restyleAndBindCircuitToggleButton(button);
+
+        final Method getIcon = ToggleButton.class.getDeclaredMethod("getIcon");
+        getIcon.setAccessible(true);
+
+        // Default state = false (ignoreCircuit=false) -> GREEN (S_MERGE_ENABLED) & "WriteCircuitEnabled"
+        assertEquals(Icon.S_MERGE_ENABLED, getIcon.invoke(button));
+        assertTooltipKey(button.getTooltipMessage(), CircuitCardUiHelper.KEY_WRITE_ENABLED);
+
+        // Click button -> flips to ignoreCircuit=true -> RED (S_MERGE_DISABLED) & persisted to disk
+        button.mouseReleased(4, 4);
+        assertTrue(containerIgnoreCircuit.get());
+        assertFalse(CircuitEncodingPreferenceStore.isWriteProgrammedCircuit());
+        assertTrue(CircuitEncodingPreferenceStore.isIgnoreCircuit());
+        assertTrue(Files.isRegularFile(prefFile));
+
+        button.setState(containerIgnoreCircuit.get());
+        assertEquals(Icon.S_MERGE_DISABLED, getIcon.invoke(button));
+        assertTooltipKey(button.getTooltipMessage(), CircuitCardUiHelper.KEY_WRITE_DISABLED);
+
+        // Simulate full game restart: reset in-memory cache while pointing at the same file.
+        CircuitEncodingPreferenceStore.resetForTesting(prefFile);
+        assertFalse(CircuitEncodingPreferenceStore.isWriteProgrammedCircuit());
+        assertTrue(CircuitEncodingPreferenceStore.isIgnoreCircuit());
+
+        // Reopen terminal button -> initializes RED from persisted preference.
+        final ToggleButton reopened = createHeadlessToggleButton(
+            Icon.S_SUBSTITUTION_DISABLED,
+            Icon.S_SUBSTITUTION_ENABLED,
+            containerIgnoreCircuit::set
+        );
+        CircuitCardUiHelper.restyleAndBindCircuitToggleButton(reopened);
+        assertEquals(Icon.S_MERGE_DISABLED, getIcon.invoke(reopened));
+
+        // Click again -> flips back to GREEN and persists.
+        reopened.mouseReleased(4, 4);
+        assertFalse(containerIgnoreCircuit.get());
+        CircuitEncodingPreferenceStore.resetForTesting(prefFile);
+        assertTrue(CircuitEncodingPreferenceStore.isWriteProgrammedCircuit());
+        assertFalse(CircuitEncodingPreferenceStore.isIgnoreCircuit());
+    }
+
+    @Test
+    void probeDoesNotMutateAndExternalPushEnforcesStrictOrderingAndRollback() {
+        final List<String> events = new ArrayList<>();
+        final RecordingGhostTarget ghost = new RecordingGhostTarget(7, events);
+        final FakeKey itemA = new FakeKey("item_a");
+        final FakeKey itemB = new FakeKey("item_b");
+
+        final CircuitCardExecutionContext.Frame frame = CircuitCardExecutionContext.push(true, false);
+        try {
+            final Object wrapper = new Object();
+            final RecordingExternalDelegate delegate = new RecordingExternalDelegate(events);
+
+            // 1. SIMULATE probe must never mutate ghost circuit.
+            delegate.nextInsertReturn = 64;
+            final long sim = CircuitCardRuntimeGuard.insertExternalWithRollback(
+                wrapper, delegate, ghost, 12, itemA, 64, Actionable.SIMULATE, PatternProviderInsertionMode.DEFAULT
+            );
+            assertEquals(64, sim);
+            assertEquals(7, ghost.config);
+            assertEquals(List.of("insert:SIMULATE:item_a"), events);
+
+            // 2. Failed first MODULATE (inserted == 0) must set circuit first, try insert, then roll back to 7.
+            events.clear();
+            delegate.nextInsertReturn = 0;
+            final long failed = CircuitCardRuntimeGuard.insertExternalWithRollback(
+                wrapper, delegate, ghost, 12, itemA, 64, Actionable.MODULATE, PatternProviderInsertionMode.DEFAULT
+            );
+            assertEquals(0, failed);
+            assertEquals(7, ghost.config, "Old ghost circuit must be restored when first MODULATE insert returns 0");
+            assertEquals(List.of("setCircuit:12", "insert:MODULATE:item_a", "setCircuit:7"), events);
+
+            // 3. Successful first MODULATE sets circuit strictly BEFORE insert and keeps it even if 2nd item overflows.
+            events.clear();
+            delegate.nextInsertReturn = 32;
+            final long okFirst = CircuitCardRuntimeGuard.insertExternalWithRollback(
+                wrapper, delegate, ghost, 12, itemA, 64, Actionable.MODULATE, PatternProviderInsertionMode.DEFAULT
+            );
+            assertEquals(32, okFirst);
+            assertEquals(12, ghost.config);
+            assertEquals(List.of("setCircuit:12", "insert:MODULATE:item_a"), events);
+
+            events.clear();
+            delegate.nextInsertReturn = 0; // 2nd item overflows to pendingSendList
+            final long secondItem = CircuitCardRuntimeGuard.insertExternalWithRollback(
+                wrapper, delegate, ghost, 12, itemB, 16, Actionable.MODULATE, PatternProviderInsertionMode.DEFAULT
+            );
+            assertEquals(0, secondItem);
+            assertEquals(12, ghost.config, "Must not roll back after first ingredient already entered machine");
+            assertEquals(List.of("insert:MODULATE:item_b"), events);
+        } finally {
+            CircuitCardExecutionContext.pop(frame);
+        }
+    }
+
+    @Test
+    void craftingMachinePushEnforcesStrictOrderingAndRollsBackOnFalseOrException() {
+        final List<String> events = new ArrayList<>();
+        final RecordingGhostTarget ghost = new RecordingGhostTarget(GhostCircuitItemStackHandler.NO_CONFIG, events);
+        final RecordingMachineDelegate machine = new RecordingMachineDelegate(events);
+
+        // Failed pushPattern (returns false) rolls back to NO_CONFIG (-1).
+        machine.nextResult = false;
+        final OptionalInt prev1 = CircuitCardRuntimeGuard.backupAndApplyGhostCircuit(ghost, 3);
+        final boolean r1 = CircuitCardRuntimeGuard.invokePushPatternWithRollback(
+            machine, ghost, prev1, null, new KeyCounter[0], 1, EnumFacing.NORTH
+        );
+        assertFalse(r1);
+        assertEquals(GhostCircuitItemStackHandler.NO_CONFIG, ghost.config);
+        assertEquals(List.of("setCircuit:3", "pushPattern", "setCircuit:-1"), events);
+
+        // Exception during pushPattern also rolls back.
+        events.clear();
+        ghost.config = 0; // circuit 0 (distinct from NO_CONFIG -1!)
+        machine.throwOnPush = true;
+        final OptionalInt prev2 = CircuitCardRuntimeGuard.backupAndApplyGhostCircuit(ghost, 9);
+        assertThrows(IllegalStateException.class, () -> CircuitCardRuntimeGuard.invokePushPatternWithRollback(
+            machine, ghost, prev2, null, new KeyCounter[0], 1, EnumFacing.NORTH
+        ));
+        assertEquals(0, ghost.config, "Must roll back to circuit 0 (distinct from -1)");
+        assertEquals(List.of("setCircuit:9", "pushPattern:throw", "setCircuit:0"), events);
+
+        // Successful pushPattern keeps circuit 9 and sets it strictly before pushPattern.
+        events.clear();
+        machine.throwOnPush = false;
+        machine.nextResult = true;
+        final OptionalInt prev3 = CircuitCardRuntimeGuard.backupAndApplyGhostCircuit(ghost, 9);
+        final boolean r3 = CircuitCardRuntimeGuard.invokePushPatternWithRollback(
+            machine, ghost, prev3, null, new KeyCounter[0], 1, EnumFacing.NORTH
+        );
+        assertTrue(r3);
+        assertEquals(9, ghost.config);
+        assertEquals(List.of("setCircuit:9", "pushPattern"), events);
+    }
+
+    @Test
+    void noCircuitPatternResetsToNoConfigMinusOneNotZeroAndSupportsRollback() {
+        assertEquals(-1, CircuitCardRuntimeGuard.NO_CIRCUIT_SENTINEL);
+        assertNotEquals(0, CircuitCardRuntimeGuard.NO_CIRCUIT_SENTINEL);
+
+        final List<String> events = new ArrayList<>();
+        // Machine starts at circuit 0 (circuit #0 is a real circuit, NOT empty!).
+        final RecordingGhostTarget ghost = new RecordingGhostTarget(0, events);
+        final RecordingExternalDelegate delegate = new RecordingExternalDelegate(events);
+        final PatternProviderTarget resetTarget = CircuitCardRuntimeGuard.wrapResetExternalTarget(delegate, ghost);
+        final FakeKey item = new FakeKey("iron_ingot");
+
+        final CircuitCardExecutionContext.Frame frame = CircuitCardExecutionContext.push(true, true);
+        try {
+            // Probe does not reset circuit 0.
+            delegate.nextInsertReturn = 16;
+            assertEquals(16, resetTarget.insert(item, 16, Actionable.SIMULATE));
+            assertEquals(0, ghost.config);
+
+            // Failed MODULATE resets to -1, tries insert, rolls back to 0.
+            events.clear();
+            delegate.nextInsertReturn = 0;
+            assertEquals(0, resetTarget.insert(item, 16, Actionable.MODULATE));
+            assertEquals(0, ghost.config);
+            assertEquals(List.of("setCircuit:-1", "insert:MODULATE:iron_ingot", "setCircuit:0"), events);
+
+            // Successful MODULATE resets to -1 (NO_CONFIG, NOT 0!) strictly before insert.
+            events.clear();
+            delegate.nextInsertReturn = 16;
+            assertEquals(16, resetTarget.insert(item, 16, Actionable.MODULATE));
+            assertEquals(-1, ghost.config);
+            assertEquals(List.of("setCircuit:-1", "insert:MODULATE:iron_ingot"), events);
+        } finally {
+            CircuitCardExecutionContext.pop(frame);
+        }
+
+        // Also test ICraftingMachine reset wrapper.
+        final List<String> mEvents = new ArrayList<>();
+        final RecordingGhostTarget mGhost = new RecordingGhostTarget(4, mEvents);
+        final RecordingMachineDelegate mDelegate = new RecordingMachineDelegate(mEvents);
+        final ICraftingMachine resetMachine = CircuitCardRuntimeGuard.wrapResetCraftingMachine(mDelegate, mGhost);
+
+        mDelegate.nextResult = false;
+        assertFalse(resetMachine.pushPattern(null, new KeyCounter[0], 1, EnumFacing.UP));
+        assertEquals(4, mGhost.config);
+        assertEquals(List.of("setCircuit:-1", "pushPattern", "setCircuit:4"), mEvents);
+
+        mEvents.clear();
+        mDelegate.nextResult = true;
+        assertTrue(resetMachine.pushPattern(null, new KeyCounter[0], 1, EnumFacing.UP));
+        assertEquals(-1, mGhost.config);
+        assertEquals(List.of("setCircuit:-1", "pushPattern"), mEvents);
+    }
+
+    @Test
+    void patternInputsFilterRemovesIntegratedCircuitsForBlockingMode() {
+        final FakeKey circuit0 = new FakeKey("gt_circuit_0");
+        final FakeKey circuit5 = new FakeKey("gt_circuit_5");
+        final FakeKey ingot = new FakeKey("iron_ingot");
+        final FakeKey water = new FakeKey("water");
+        CircuitCardRuntimeGuard.setTestOverrides(null, key -> key instanceof FakeKey fk && fk.id.startsWith("gt_circuit_"));
+
+        final Set<AEKey> patternInputs = new HashSet<>();
+        patternInputs.add(circuit0);
+        patternInputs.add(circuit5);
+        patternInputs.add(ingot);
+        patternInputs.add(water);
+
+        CircuitCardRuntimeGuard.removeIntegratedCircuits(patternInputs);
+
+        assertEquals(2, patternInputs.size());
+        assertTrue(patternInputs.contains(ingot));
+        assertTrue(patternInputs.contains(water));
+        assertFalse(patternInputs.contains(circuit0));
+        assertFalse(patternInputs.contains(circuit5));
+    }
+
+    @Test
+    void oneToManyAndManyToManyP2pScenariosIsolateCircuitsAcrossOutputsAndProviders() {
+        final FakeKey item = new FakeKey("copper_dust");
+
+        // 1-to-Many P2P: 3 remote outputs with initial circuits 2, 3, 4.
+        // Output 1 is full (fails SIMULATE probe); Output 2 fails real MODULATE (returns 0); Output 3 accepts.
+        final List<String> ev1 = new ArrayList<>();
+        final List<String> ev2 = new ArrayList<>();
+        final List<String> ev3 = new ArrayList<>();
+        final RecordingGhostTarget outGhost1 = new RecordingGhostTarget(2, ev1);
+        final RecordingGhostTarget outGhost2 = new RecordingGhostTarget(3, ev2);
+        final RecordingGhostTarget outGhost3 = new RecordingGhostTarget(4, ev3);
+
+        final RecordingExternalDelegate outDel1 = new RecordingExternalDelegate(ev1);
+        final RecordingExternalDelegate outDel2 = new RecordingExternalDelegate(ev2);
+        final RecordingExternalDelegate outDel3 = new RecordingExternalDelegate(ev3);
+        outDel1.nextInsertReturn = 0; // full on SIMULATE
+        outDel2.nextInsertReturn = 16; // passes SIMULATE, then fails MODULATE
+        outDel3.nextInsertReturn = 16; // passes SIMULATE and MODULATE
+
+        // Provider A (has circuit card, pushing no-circuit pattern -> reset to -1) nested push -> P2P push.
+        final CircuitCardExecutionContext.Frame outerA = CircuitCardExecutionContext.push(true, true);
+        try {
+            final CircuitCardExecutionContext.Frame p2pA = CircuitCardExecutionContext.push(false, true);
+            try {
+                assertTrue(CircuitCardExecutionContext.isResetToNoCircuitActive());
+                final PatternProviderTarget t1 = CircuitCardRuntimeGuard.wrapResetExternalTarget(outDel1, outGhost1);
+                final PatternProviderTarget t2 = CircuitCardRuntimeGuard.wrapResetExternalTarget(outDel2, outGhost2);
+                final PatternProviderTarget t3 = CircuitCardRuntimeGuard.wrapResetExternalTarget(outDel3, outGhost3);
+
+                // Probe output 1 -> full, circuit untouched.
+                assertEquals(0, t1.insert(item, 16, Actionable.SIMULATE));
+                assertEquals(2, outGhost1.config);
+
+                // Probe output 2 -> OK, circuit untouched; then MODULATE fails -> rolled back to 3!
+                assertEquals(16, t2.insert(item, 16, Actionable.SIMULATE));
+                assertEquals(3, outGhost2.config);
+                outDel2.nextInsertReturn = 0;
+                assertEquals(0, t2.insert(item, 16, Actionable.MODULATE));
+                assertEquals(3, outGhost2.config);
+
+                // Output 3 accepts -> ONLY output 3 resets to -1!
+                assertEquals(16, t3.insert(item, 16, Actionable.SIMULATE));
+                assertEquals(4, outGhost3.config);
+                assertEquals(16, t3.insert(item, 16, Actionable.MODULATE));
+                assertEquals(-1, outGhost3.config);
+            } finally {
+                CircuitCardExecutionContext.pop(p2pA);
+            }
+            assertTrue(CircuitCardExecutionContext.isResetToNoCircuitActive());
+        } finally {
+            CircuitCardExecutionContext.pop(outerA);
+        }
+
+        // Many-to-Many P2P: Provider B (NO circuit card) runs next -> context is completely clean.
+        assertFalse(CircuitCardExecutionContext.isResetToNoCircuitActive());
+        final CircuitCardExecutionContext.Frame outerB = CircuitCardExecutionContext.push(true, false);
+        try {
+            final CircuitCardExecutionContext.Frame p2pB = CircuitCardExecutionContext.push(false, false);
+            try {
+                assertFalse(CircuitCardExecutionContext.isResetToNoCircuitActive());
+            } finally {
+                CircuitCardExecutionContext.pop(p2pB);
+            }
+        } finally {
+            CircuitCardExecutionContext.pop(outerB);
+        }
+        assertFalse(CircuitCardExecutionContext.isResetToNoCircuitActive());
+    }
+
+    @Test
+    void bytecodeTargetsMatchAe2GtAddonProductionJarWhenPresent() throws Exception {
+        final Path addonJar = Paths.get(
+            "D:/project/Applied-Rediscovered-Work/gtlite-minimal-test/stage5/full/mods/ae2gtaddon-1.1.0-java21.jar"
+        );
+        if (!Files.isRegularFile(addonJar)) {
+            return;
+        }
+        try (JarFile jf = new JarFile(addonJar.toFile())) {
+            // 1. CircuitConfiguredBatchTarget
+            final Map<String, String> batchFields = new HashMap<>();
+            final Map<String, Integer> batchInvokes = new HashMap<>();
+            inspectClass(jf,
+                "com/formlessDragon/ae2gtaddon/integration/gregtech/GregTechCircuitPatternDetails$CircuitConfiguredBatchTarget.class",
+                batchFields, batchInvokes);
+            assertEquals(1, batchInvokes.getOrDefault(
+                "getMaxPatternPushMultiplier(Lae2/api/crafting/IPatternDetails;[Lae2/api/stacks/KeyCounter;ILnet/minecraft/util/EnumFacing;)I->gregtech/api/capability/IGhostSlotConfigurable.setGhostCircuitConfig(I)V",
+                0
+            ));
+
+            // 2. CircuitConfiguredCraftingMachine
+            final Map<String, String> machineFields = new HashMap<>();
+            final Map<String, Integer> machineInvokes = new HashMap<>();
+            inspectClass(jf,
+                "com/formlessDragon/ae2gtaddon/integration/gregtech/GregTechCircuitPatternDetails$CircuitConfiguredCraftingMachine.class",
+                machineFields, machineInvokes);
+            assertEquals("Lgregtech/api/capability/IGhostSlotConfigurable;", machineFields.get("ghostTarget"));
+            assertEquals(1, machineInvokes.getOrDefault(
+                "pushPattern(Lae2/api/crafting/IPatternDetails;[Lae2/api/stacks/KeyCounter;ILnet/minecraft/util/EnumFacing;)Z->gregtech/api/capability/IGhostSlotConfigurable.setGhostCircuitConfig(I)V",
+                0
+            ));
+            assertEquals(1, machineInvokes.getOrDefault(
+                "pushPattern(Lae2/api/crafting/IPatternDetails;[Lae2/api/stacks/KeyCounter;ILnet/minecraft/util/EnumFacing;)Z->ae2/api/implementations/blockentities/ICraftingMachine.pushPattern(Lae2/api/crafting/IPatternDetails;[Lae2/api/stacks/KeyCounter;ILnet/minecraft/util/EnumFacing;)Z",
+                0
+            ));
+
+            // 3. CircuitConfiguredExternalTarget
+            final Map<String, String> extFields = new HashMap<>();
+            final Map<String, Integer> extInvokes = new HashMap<>();
+            inspectClass(jf,
+                "com/formlessDragon/ae2gtaddon/integration/gregtech/GregTechCircuitPatternDetails$CircuitConfiguredExternalTarget.class",
+                extFields, extInvokes);
+            assertEquals("Lae2/helpers/patternprovider/PatternProviderTarget;", extFields.get("delegate"));
+            assertEquals("Lgregtech/api/capability/IGhostSlotConfigurable;", extFields.get("ghostTarget"));
+            assertEquals("I", extFields.get("circuitConfiguration"));
+            assertEquals(1, extInvokes.getOrDefault(
+                "insert(Lae2/api/stacks/AEKey;JLae2/api/config/Actionable;Lae2/api/config/PatternProviderInsertionMode;)J->gregtech/api/capability/IGhostSlotConfigurable.setGhostCircuitConfig(I)V",
+                0
+            ));
+
+            // 4. ExtendedProcessingEncodingPanel & MixinProcessingEncodingPanel field names
+            final Map<String, String> extPanelFields = new HashMap<>();
+            final Map<String, Integer> extPanelInvokes = new HashMap<>();
+            inspectClass(jf,
+                "com/formlessDragon/ae2gtaddon/client/gui/ExtendedProcessingEncodingPanel.class",
+                extPanelFields, extPanelInvokes);
+            assertEquals("Lae2/client/gui/widgets/ToggleButton;", extPanelFields.get("ignoreCircuitButton"));
+
+            final Map<String, String> normalMixinFields = new HashMap<>();
+            final Map<String, Integer> normalMixinInvokes = new HashMap<>();
+            inspectClass(jf,
+                "com/formlessDragon/ae2gtaddon/mixin/ae2/MixinProcessingEncodingPanel.class",
+                normalMixinFields, normalMixinInvokes);
+            assertEquals("Lae2/client/gui/widgets/ToggleButton;", normalMixinFields.get("ae2gtaddon$ignoreCircuitButton"));
+            assertEquals(
+                "Lcom/formlessDragon/ae2gtaddon/integration/hei/ProcessingPatternCircuitImportMode;",
+                normalMixinFields.get("ae2gtaddon$importMode")
+            );
+        }
+    }
+
+    private static ToggleButton createHeadlessToggleButton(final Icon on, final Icon off,
+                                                           final ToggleButton.Listener listener) throws Exception {
+        final Field unsafeField = Unsafe.class.getDeclaredField("theUnsafe");
+        unsafeField.setAccessible(true);
+        final Unsafe unsafe = (Unsafe) unsafeField.get(null);
+        final ToggleButton button = (ToggleButton) unsafe.allocateInstance(ToggleButton.class);
+
+        final Field iconOnField = ToggleButton.class.getDeclaredField("iconOn");
+        iconOnField.setAccessible(true);
+        iconOnField.set(button, on);
+
+        final Field iconOffField = ToggleButton.class.getDeclaredField("iconOff");
+        iconOffField.setAccessible(true);
+        iconOffField.set(button, off);
+
+        final Field listenerField = ToggleButton.class.getDeclaredField("listener");
+        listenerField.setAccessible(true);
+        listenerField.set(button, listener);
+
+        button.x = 0;
+        button.y = 0;
+        button.width = 16;
+        button.height = 16;
+        button.visible = true;
+        button.enabled = true;
+        return button;
+    }
+
+    private static void assertTooltipKey(final List<ITextComponent> lines, final String expectedKey) {
+        assertFalse(lines.isEmpty());
+        assertTrue(lines.get(0) instanceof TextComponentTranslation);
+        assertEquals(expectedKey, ((TextComponentTranslation) lines.get(0)).getKey());
+    }
+
+    private static void inspectClass(final JarFile jf, final String entryName,
+                                     final Map<String, String> fields,
+                                     final Map<String, Integer> invokes) throws Exception {
+        final JarEntry entry = jf.getJarEntry(entryName);
+        assertTrue(entry != null, "Missing class in ae2gtaddon jar: " + entryName);
+        try (InputStream is = jf.getInputStream(entry)) {
+            final ClassReader reader = new ClassReader(is.readAllBytes());
+            reader.accept(new ClassVisitor(Opcodes.ASM9) {
+                @Override
+                public FieldVisitor visitField(final int access, final String name, final String descriptor,
+                                               final String signature, final Object value) {
+                    fields.put(name, descriptor);
+                    return null;
+                }
+
+                @Override
+                public MethodVisitor visitMethod(final int access, final String mName, final String mDesc,
+                                                 final String signature, final String[] exceptions) {
+                    final String methodKey = mName + mDesc;
+                    return new MethodVisitor(Opcodes.ASM9) {
+                        @Override
+                        public void visitMethodInsn(final int opcode, final String owner, final String name,
+                                                    final String descriptor, final boolean isInterface) {
+                            final String key = methodKey + "->" + owner + "." + name + descriptor;
+                            invokes.put(key, invokes.getOrDefault(key, 0) + 1);
+                        }
+                    };
+                }
+            }, ClassReader.SKIP_DEBUG | ClassReader.SKIP_FRAMES);
+        }
+    }
+
+    private static final class RecordingGhostTarget implements CircuitCardRuntimeGuard.ReadableGhostCircuitTarget {
+        int config;
+        final List<String> events;
+
+        private RecordingGhostTarget(final int initialConfig, final List<String> events) {
+            this.config = initialConfig;
+            this.events = events;
+        }
+
+        @Override
+        public boolean hasGhostCircuitInventory() {
+            return true;
+        }
+
+        @Override
+        public void setGhostCircuitConfig(final int config) {
+            this.config = config;
+            this.events.add("setCircuit:" + config);
+        }
+
+        @Override
+        public int appcompat$getGhostCircuitConfig() {
+            return this.config;
+        }
+    }
+
+    private static final class RecordingExternalDelegate implements PatternProviderTarget {
+        final List<String> events;
+        long nextInsertReturn;
+
+        private RecordingExternalDelegate(final List<String> events) {
+            this.events = events;
+        }
+
+        @Override
+        public long insert(final AEKey what, final long amount, final Actionable mode) {
+            return insert(what, amount, mode, PatternProviderInsertionMode.DEFAULT);
+        }
+
+        @Override
+        public long insert(final AEKey what, final long amount, final Actionable mode,
+                           final PatternProviderInsertionMode insertionMode) {
+            final String keyId = what instanceof FakeKey fk ? fk.id : String.valueOf(what);
+            this.events.add("insert:" + mode.name() + ":" + keyId);
+            return this.nextInsertReturn;
+        }
+
+        @Override
+        public boolean containsPatternInput(final Set<AEKey> patternInputs) {
+            return false;
+        }
+
+        @Override
+        public boolean containsAnyStack() {
+            return false;
+        }
+
+        @Override
+        public boolean hasEmptySlots() {
+            return true;
+        }
+    }
+
+    private static final class RecordingMachineDelegate implements ICraftingMachine {
+        final List<String> events;
+        boolean nextResult;
+        boolean throwOnPush;
+
+        private RecordingMachineDelegate(final List<String> events) {
+            this.events = events;
+        }
+
+        @Override
+        public PatternContainerGroup getCraftingMachineInfo() {
+            return null;
+        }
+
+        @Override
+        public boolean pushPattern(final IPatternDetails patternDetails, final KeyCounter[] inputs,
+                                   final int multiplier, final EnumFacing ejectionDirection) {
+            if (this.throwOnPush) {
+                this.events.add("pushPattern:throw");
+                throw new IllegalStateException("simulated push failure");
+            }
+            this.events.add("pushPattern");
+            return this.nextResult;
+        }
+
+        @Override
+        public boolean acceptsPlans() {
+            return true;
+        }
+    }
+
+    private static final class FakeKey extends AEKey {
+        final String id;
+
+        private FakeKey(final String id) {
+            this.id = id;
+        }
+
+        @Override
+        public AEKeyType getType() {
+            return AEKeyType.items();
+        }
+
+        @Override
+        public AEKey dropSecondary() {
+            return this;
+        }
+
+        @Override
+        public NBTTagCompound toTag() {
+            return new NBTTagCompound();
+        }
+
+        @Override
+        public Object getPrimaryKey() {
+            return this.id;
+        }
+
+        @Override
+        public ResourceLocation getId() {
+            return new ResourceLocation("test", this.id);
+        }
+
+        @Override
+        public void writeToPacket(final PacketBuffer data) {
+        }
+
+        @Override
+        public Object getReadOnlyStack() {
+            return this.id;
+        }
+
+        @Override
+        public NBTBase get(final String componentId) {
+            return null;
+        }
+
+        @Override
+        protected ITextComponent computeDisplayName() {
+            return new TextComponentString(this.id);
+        }
+
+        @Override
+        public void addDrops(final long amount, final List<ItemStack> drops, final World level, final BlockPos pos) {
+        }
+
+        @Override
+        public boolean equals(final Object o) {
+            return o instanceof FakeKey fk && this.id.equals(fk.id);
+        }
+
+        @Override
+        public int hashCode() {
+            return this.id.hashCode();
+        }
+    }
+}

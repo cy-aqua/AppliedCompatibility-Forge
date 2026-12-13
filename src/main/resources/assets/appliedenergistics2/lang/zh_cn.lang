@@ -60,3 +60,7 @@ appcompat.quantum_access_hatch.status.online_paused=§aME 在线 §7· §e阵列
 appcompat.quantum_access_hatch.status.offline_paused=§cME 离线 §7· §e阵列已暂停（隐藏库存）
 appcompat.quantum_access_hatch.status.online_unformed=§aME 在线 §7· §7多方块未成型
 appcompat.quantum_access_hatch.status.offline_unformed=§cME 离线 §7· §7多方块未成型
+gui.tooltips.appcompat.WriteCircuitEnabled=写入编程电路
+gui.tooltips.appcompat.WriteCircuitEnabledDesc=从 HEI 导入处理样板时将编程电路写入样板。
+gui.tooltips.appcompat.WriteCircuitDisabled=不写入编程电路
+gui.tooltips.appcompat.WriteCircuitDisabledDesc=从 HEI 导入处理样板时不将编程电路写入样板。
