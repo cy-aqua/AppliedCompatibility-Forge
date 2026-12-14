@@ -39,6 +39,7 @@ dependencies {
     compileOnly files("$gtlite/CodeChickenLib-1.12.2-3.2.3.358-universal.jar")
     compileOnly files("$gtlite/modularui-3.1.6.jar")
     compileOnly files("$gtlite/gtlitecore-1.0.0.jar")
+    compileOnly files("${local}/gtlite-minimal-test/stage5/full/mods/gamefixerupper-7abe7d9.dirty.jar")
     compileOnly files("$gtlite/!mixinbooter-10.7.jar")
 
     compileOnly 'com.google.code.findbugs:jsr305:3.0.2'
