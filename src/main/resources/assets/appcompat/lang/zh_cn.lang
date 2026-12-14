@@ -1,5 +1,5 @@
-gregtech.machine.ac_me_input_assembly.name=ME 输入总成
-gregtech.machine.ac_me_output_assembly.name=ME 输出总成
+gregtech.machine.ac_me_input_assembly.name=ME输入总成
+gregtech.machine.ac_me_output_assembly.name=ME输出总成
 ac.me.online=已连接
 ac.me.offline=已断开
 ac.me.item.config=物品配置
