@@ -7,11 +7,13 @@ import gregtech.api.capability.IGhostSlotConfigurable;
 import gregtech.api.capability.impl.*;
 import gregtech.api.gui.*;
 import gregtech.api.gui.widgets.GhostCircuitSlotWidget;
+import gregtech.api.gui.widgets.ImageWidget;
 import gregtech.api.gui.widgets.SlotWidget;
 import gregtech.api.metatileentity.MetaTileEntity;
 import gregtech.api.metatileentity.interfaces.IGregTechTileEntity;
 import gregtech.api.metatileentity.multiblock.*;
 import gregtech.common.metatileentities.multi.multiblockpart.appeng.slot.*;
+import net.minecraft.client.resources.I18n;
 import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.NBTTagCompound;
@@ -122,17 +124,26 @@ public final class MetaTileEntityMEInputAssembly extends MEAssembly
     }
 
     @Override protected ModularUI createUI(EntityPlayer player) {
-        return ModularUI.builder(GuiTextures.BACKGROUND, 356, 198)
+        return ModularUI.builder(GuiTextures.BACKGROUND, AssemblyLayout.INPUT_WIDTH, AssemblyLayout.INPUT_HEIGHT)
             .widget(new AssemblyPanel(this))
-            .widget(new SlotWidget(extra, 0, 169, 55).setBackgroundTexture(GuiTextures.SLOT)
+            .label(8, 5, getMetaFullName(), AssemblyPanel.INK)
+            .dynamicLabel(8, 15, () -> I18n.format(isOnline()
+                ? "gregtech.gui.me_network.online"
+                : "gregtech.gui.me_network.offline"), AssemblyPanel.INK)
+            .label(AssemblyLayout.INPUT_PLAYER_X, 114, "container.inventory", AssemblyPanel.INK)
+            .widget(new ImageWidget(170, 29, 17, 17, GuiTextures.GREGTECH_LOGO).setIgnoreColor(true))
+            .widget(new PowerButton(169, 47, 18, 18, this).setTooltipText("ac.me.toggle"))
+            .widget(new SlotWidget(extra, 0, 169, 69).setBackgroundTexture(GuiTextures.SLOT)
                 .setTooltipText("gregtech.gui.me_bus.extra_slot"))
-            .widget(new GhostCircuitSlotWidget(circuit, 0, 169, 77)
+            .widget(new GhostCircuitSlotWidget(circuit, 0, 169, 91)
                 .setBackgroundTexture(GuiTextures.SLOT, GuiTextures.INT_CIRCUIT_OVERLAY)
                 // Without a tooltip the widget hands null to String.format while hovering and throws;
                 // the key is the one GregTech's own circuit slot uses.
                 .setTooltipText("gregtech.gui.configurator_slot.tooltip"))
-            .bindPlayerInventory(player.inventory, GuiTextures.SLOT, 97, 114)
             .widget(new InputWidgets(this))
+            .widget(new InputButtons(this))
+            .bindPlayerInventory(player.inventory, GuiTextures.SLOT,
+                AssemblyLayout.INPUT_PLAYER_X, AssemblyLayout.INPUT_PLAYER_Y)
             .build(getHolder(), player);
     }
 }

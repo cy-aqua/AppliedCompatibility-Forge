@@ -6,6 +6,11 @@ import java.util.Locale;
 import java.util.function.ToIntFunction;
 
 final class AssemblyLayout {
+    static final int INPUT_WIDTH = 356, INPUT_HEIGHT = 206;
+    static final int OUTPUT_WIDTH = 176, OUTPUT_HEIGHT = 216;
+    static final int MATRIX_Y = 40;
+    static final int INPUT_PLAYER_X = 97, INPUT_PLAYER_Y = 125;
+    static final int OUTPUT_PLAYER_X = 7, OUTPUT_PLAYER_Y = 137;
     static final int ROWS = 4, COLUMN = 78, GAP = 6, STOCK = 84;
     static int column(boolean fluid) { return fluid ? 7 + COLUMN + GAP : 7; }
     static int grid(boolean fluid) { return fluid ? 192 : 8; }
@@ -14,6 +19,14 @@ final class AssemblyLayout {
     }
     static int thumb(int count) {
         return count <= ROWS ? 70 : Math.max(8, Math.round(280f / count));
+    }
+
+    static String count(long value) {
+        return String.format(Locale.ROOT, "%,d", value);
+    }
+
+    static String quantity(long count, boolean fluid) {
+        return String.format(Locale.ROOT, fluid ? "%,d L" : "%,d", count);
     }
 
     private static final String[] UNITS = {"", "k", "M", "G", "T", "P", "E"};

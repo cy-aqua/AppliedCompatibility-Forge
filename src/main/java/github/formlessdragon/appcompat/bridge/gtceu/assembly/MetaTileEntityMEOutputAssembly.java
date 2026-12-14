@@ -11,6 +11,7 @@ import gregtech.api.gui.ModularUI;
 import gregtech.api.metatileentity.MetaTileEntity;
 import gregtech.api.metatileentity.interfaces.IGregTechTileEntity;
 import gregtech.api.metatileentity.multiblock.*;
+import net.minecraft.client.resources.I18n;
 import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.NBTTagCompound;
@@ -68,11 +69,18 @@ public final class MetaTileEntityMEOutputAssembly extends MEAssembly {
     @Override void restore(NBTTagCompound tag) { buffer.restore(tag); }
 
     @Override protected ModularUI createUI(EntityPlayer player) {
-        return ModularUI.builder(GuiTextures.BACKGROUND, 176, 198)
+        return ModularUI.builder(GuiTextures.BACKGROUND, AssemblyLayout.OUTPUT_WIDTH, AssemblyLayout.OUTPUT_HEIGHT)
             .widget(new AssemblyPanel(this))
+            .label(8, 5, getMetaFullName(), AssemblyPanel.INK)
+            .dynamicLabel(8, 15, () -> I18n.format(isOnline()
+                ? "gregtech.gui.me_network.online"
+                : "gregtech.gui.me_network.offline"), AssemblyPanel.INK)
+            .label(8, 25, "gregtech.gui.waiting_list", AssemblyPanel.INK)
             .widget(new OutputColumn(buffer, false))
             .widget(new OutputColumn(buffer, true))
-            .bindPlayerInventory(player.inventory, GuiTextures.SLOT, 7, 114)
+            .label(AssemblyLayout.OUTPUT_PLAYER_X, 127, "container.inventory", AssemblyPanel.INK)
+            .bindPlayerInventory(player.inventory, GuiTextures.SLOT,
+                AssemblyLayout.OUTPUT_PLAYER_X, AssemblyLayout.OUTPUT_PLAYER_Y)
             .build(getHolder(), player);
     }
 

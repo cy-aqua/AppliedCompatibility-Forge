@@ -3,15 +3,19 @@ package github.formlessdragon.appcompat.bridge.gtceu.assembly;
 import appeng.api.storage.data.*;
 import gregtech.api.capability.GregtechDataCodes;
 import gregtech.api.gui.*;
+import gregtech.api.gui.widgets.AbstractWidgetGroup;
 import gregtech.api.util.Position;
 import gregtech.api.util.Size;
+import gregtech.api.util.TextFormattingUtil;
+import gregtech.client.utils.RenderUtil;
 import gregtech.common.gui.widget.appeng.*;
 import gregtech.common.gui.widget.appeng.slot.*;
-import gregtech.api.gui.widgets.AbstractWidgetGroup;
-import net.minecraft.client.Minecraft;
-import net.minecraft.client.resources.I18n;
+import gregtech.common.metatileentities.multi.multiblockpart.appeng.slot.IConfigurableSlot;
+import net.minecraft.client.renderer.GlStateManager;
+import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.network.PacketBuffer;
+import net.minecraftforge.fluids.FluidStack;
 import net.minecraftforge.fluids.FluidUtil;
 import net.minecraftforge.fml.relauncher.Side;
 import net.minecraftforge.fml.relauncher.SideOnly;
@@ -24,11 +28,13 @@ import static github.formlessdragon.appcompat.bridge.gtceu.assembly.InputBuffer.
 // Keep GT's HEI targets, wheel and AmountSetSlot, but separate their input handling
 // from the original 90px stock offset and lossy fluid-name-only wire format.
 final class InputWidgets extends AbstractWidgetGroup {
+    private static final int ITEM_MASK = 0xff948978;
+    private static final int FLUID_MASK = 0xff3e5f75;
     private final Items items;
     private final Fluids fluids;
 
     InputWidgets(MetaTileEntityMEInputAssembly machine) {
-        super(new Position(0, 0), new Size(356, 198));
+        super(new Position(0, 0), new Size(INPUT_WIDTH, INPUT_HEIGHT));
         addWidget(items = new Items(machine));
         addWidget(fluids = new Fluids(machine));
     }
@@ -58,8 +64,10 @@ final class InputWidgets extends AbstractWidgetGroup {
         super.drawInBackground(x, y, partial, context);
         var popup = items.popup().isVisible() ? items.popup() : fluids.popup();
         if (popup.isVisible()) {
+            GlStateManager.color(1F, 1F, 1F, 1F);
             popup.drawInBackground(x, y, partial, context);
             popup.getText().drawInBackground(x, y, partial, context);
+            GlStateManager.color(1F, 1F, 1F, 1F);
         }
     }
 
@@ -72,8 +80,8 @@ final class InputWidgets extends AbstractWidgetGroup {
 
     private static void place(AEConfigWidget<?> group, AmountSetSlot<?> amount, boolean fluid) {
         group.setSize(new Size(156, 72));
-        amount.setSelfPosition(new Position(138 - grid(fluid), 55));
-        amount.getText().setSelfPosition(new Position(141 - grid(fluid), 69));
+        amount.setSelfPosition(new Position(138 - grid(fluid), 84 - MATRIX_Y));
+        amount.getText().setSelfPosition(new Position(141 - grid(fluid), 98 - MATRIX_Y));
     }
 
     private static boolean allowed(PacketBuffer buf, int id, boolean fluid) {
@@ -118,44 +126,129 @@ final class InputWidgets extends AbstractWidgetGroup {
     }
 
     @SideOnly(Side.CLIENT)
-    private static void draw(AEConfigWidget<?> group, boolean fluid, int mx, int my) {
-        int x = group.getPosition().x, y = group.getPosition().y;
-        int configured = 0;
-        for (int i = 0; i < SIZE; i++) {
-            var slot = group.getDisplay(i);
-            if (slot.getConfig() != null) configured++;
-            for (int side = 0; side < 2; side++) {
-                int left = x + i % 4 * 18 + side * STOCK, top = y + i / 4 * 18;
-                GuiTextures.SLOT.draw(left, top, 18, 18);
-                if (side == 1) Widget.drawSolidRect(left + 1, top + 1, 16, 16, fluid ? 0xff798996 : 0xff948978);
-                IAEStack<?> value = side == 0 ? slot.getConfig() : slot.getStock();
-                if (value != null) {
-                    AssemblyPanel.icon(value, left, top);
-                    String text = amount(value.getStackSize(), fluid, 32, Minecraft.getMinecraft().fontRenderer::getStringWidth);
-                    Widget.drawStringFixedCorner(text, left + 18, top + 18, 0xffffff, true, 0.5f);
-                }
-                if (Widget.isMouseOver(left, top, 18, 18, mx, my))
-                    Widget.drawSolidRect(left + 1, top + 1, 16, 16, 0x55ffffff);
+    private static void white() {
+        GlStateManager.color(1F, 1F, 1F, 1F);
+    }
+
+    // Reuse GT's AEItemConfigSlot rendering/interaction, changing only the stock offset (84)
+    // and the half-panel backing mask.
+    private static final class ItemCell extends AEItemConfigSlot {
+        ItemCell(AEItemConfigWidget parent, int index) {
+            super(index % 4 * 18, index / 4 * 18, parent, index);
+        }
+
+        @Override protected boolean mouseOverStock(int mouseX, int mouseY) {
+            Position pos = getPosition();
+            return isMouseOver(pos.x + STOCK, pos.y, 18, 18, mouseX, mouseY);
+        }
+
+        @Override @SideOnly(Side.CLIENT)
+        public void drawInBackground(int mouseX, int mouseY, float partialTicks, IRenderContext context) {
+            Position pos = getPosition();
+            IConfigurableSlot<IAEItemStack> slot = getParentWidget().getDisplay(index);
+            IAEItemStack config = slot.getConfig();
+            IAEItemStack stock = slot.getStock();
+            white();
+            GuiTextures.SLOT.draw(pos.x, pos.y, 18, 18);
+            white();
+            Widget.drawSolidRect(pos.x + 1, pos.y + 1, 16, 16, ITEM_MASK);
+            white();
+            GuiTextures.CONFIG_ARROW_DARK.draw(pos.x, pos.y, 18, 18);
+            if (select) {
+                white();
+                GuiTextures.SELECT_BOX.draw(pos.x, pos.y, 18, 18);
             }
+            white();
+            GuiTextures.SLOT.draw(pos.x + STOCK, pos.y, 18, 18);
+            white();
+            Widget.drawSolidRect(pos.x + STOCK + 1, pos.y + 1, 16, 16, ITEM_MASK);
+            int stackX = pos.x + 1;
+            int stackY = pos.y + 1;
+            if (config != null) {
+                ItemStack stack = config.createItemStack();
+                stack.setCount(1);
+                white();
+                RenderUtil.drawItemStack(stack, stackX, stackY);
+                white();
+                String amountStr = TextFormattingUtil.formatLongToCompactString(config.getStackSize(), 4);
+                drawStringFixedCorner(amountStr, stackX + 17, stackY + 17, 0xffffff, true, 0.5F);
+                white();
+            }
+            if (stock != null) {
+                ItemStack stack = stock.createItemStack();
+                stack.setCount(1);
+                white();
+                RenderUtil.drawItemStack(stack, stackX + STOCK, stackY);
+                white();
+                String amountStr = TextFormattingUtil.formatLongToCompactString(stock.getStackSize(), 4);
+                drawStringFixedCorner(amountStr, stackX + STOCK + 17, stackY + 17, 0xffffff, true, 0.5F);
+                white();
+            }
+            if (mouseOverConfig(mouseX, mouseY)) {
+                drawSelectionOverlay(stackX, stackY, 16, 16);
+            } else if (mouseOverStock(mouseX, mouseY)) {
+                drawSelectionOverlay(stackX + STOCK, stackY, 16, 16);
+            }
+            white();
         }
-        String label = I18n.format(fluid ? "ac.me.fluids" : "ac.me.items") + "   " + configured + " / 16";
-        AssemblyPanel.label(label, x - grid(fluid) + 270, y + (fluid ? 117 : 103), 74, AssemblyPanel.INK, true);
     }
 
-    @SideOnly(Side.CLIENT)
-    private static void hover(AEConfigWidget<?> group, AmountSetSlot<?> popup, int mx, int my) {
-        int dx = mx - group.getPosition().x, dy = my - group.getPosition().y;
-        boolean stock = dx >= STOCK;
-        if (stock) dx -= STOCK;
-        if (dx >= 0 && dx < 72 && dy >= 0 && dy < 72 && !popup.isVisible()) {
-            var slot = group.getDisplay(dy / 18 * 4 + dx / 18);
-            AssemblyPanel.tooltip(group, stock ? slot.getStock() : slot.getConfig(), mx, my);
-        }
-    }
-
+    // Keeps the legacy NBT fluid-cell action while reusing GT's AEFluidConfigSlot
+    // drawing, tooltip, wheel, HEI target and empty-slot hover text.
     private static final class FluidCell extends AEFluidConfigSlot {
         FluidCell(AEFluidConfigWidget parent, int index) {
             super(index % 4 * 18, index / 4 * 18, parent, index);
+        }
+
+        @Override protected boolean mouseOverStock(int mouseX, int mouseY) {
+            Position pos = getPosition();
+            return isMouseOver(pos.x + STOCK, pos.y, 18, 18, mouseX, mouseY);
+        }
+
+        @Override @SideOnly(Side.CLIENT)
+        public void drawInBackground(int mouseX, int mouseY, float partialTicks, IRenderContext context) {
+            Position pos = getPosition();
+            IConfigurableSlot<IAEFluidStack> slot = getParentWidget().getDisplay(index);
+            IAEFluidStack config = slot.getConfig();
+            IAEFluidStack stock = slot.getStock();
+            white();
+            GuiTextures.FLUID_SLOT.draw(pos.x, pos.y, 18, 18);
+            white();
+            Widget.drawSolidRect(pos.x + 1, pos.y + 1, 16, 16, FLUID_MASK);
+            white();
+            GuiTextures.CONFIG_ARROW.draw(pos.x, pos.y, 18, 18);
+            if (select) {
+                white();
+                GuiTextures.SELECT_BOX.draw(pos.x, pos.y, 18, 18);
+            }
+            white();
+            GuiTextures.FLUID_SLOT.draw(pos.x + STOCK, pos.y, 18, 18);
+            white();
+            Widget.drawSolidRect(pos.x + STOCK + 1, pos.y + 1, 16, 16, FLUID_MASK);
+            int stackX = pos.x + 1;
+            int stackY = pos.y + 1;
+            if (config != null) {
+                white();
+                RenderUtil.drawFluidForGui(config.getFluidStack(), config.getFluidStack().amount, stackX, stackY, 16, 16);
+                white();
+                String amountStr = TextFormattingUtil.formatLongToCompactString(config.getStackSize(), 4) + "L";
+                drawStringFixedCorner(amountStr, stackX + 17, stackY + 17, 0xffffff, true, 0.5F);
+                white();
+            }
+            if (stock != null) {
+                white();
+                RenderUtil.drawFluidForGui(stock.getFluidStack(), stock.getFluidStack().amount, stackX + STOCK, stackY, 16, 16);
+                white();
+                String amountStr = TextFormattingUtil.formatLongToCompactString(stock.getStackSize(), 4) + "L";
+                drawStringFixedCorner(amountStr, stackX + STOCK + 17, stackY + 17, 0xffffff, true, 0.5F);
+                white();
+            }
+            if (mouseOverConfig(mouseX, mouseY)) {
+                drawSelectionOverlay(stackX, stackY, 16, 16);
+            } else if (mouseOverStock(mouseX, mouseY)) {
+                drawSelectionOverlay(stackX + STOCK, stackY, 16, 16);
+            }
+            white();
         }
 
         @Override public void handleClientAction(int action, PacketBuffer packet) {
@@ -190,8 +283,12 @@ final class InputWidgets extends AbstractWidgetGroup {
         private NBTTagCompound sent;
 
         Items(MetaTileEntityMEInputAssembly machine) {
-            super(grid(false), 29, machine.items);
+            super(grid(false), MATRIX_Y, machine.items);
             this.machine = machine;
+            clearAllWidgets();
+            for (int i = 0; i < SIZE; i++) addWidget(new ItemCell(this, i));
+            addWidget(amountSetWidget);
+            addWidget(amountSetWidget.getText());
             place(this, amountSetWidget, false);
         }
 
@@ -222,17 +319,7 @@ final class InputWidgets extends AbstractWidgetGroup {
             }
         }
 
-        @Override @SideOnly(Side.CLIENT)
-        public void drawInBackground(int mx, int my, float partial, IRenderContext context) {
-            draw(this, false, mx, my);
-        }
-
         AmountSetSlot<?> popup() { return amountSetWidget; }
-
-        @Override @SideOnly(Side.CLIENT)
-        public void drawInForeground(int mx, int my) {
-            hover(this, amountSetWidget, mx, my);
-        }
     }
 
     static final class Fluids extends AEFluidConfigWidget {
@@ -240,7 +327,7 @@ final class InputWidgets extends AbstractWidgetGroup {
         private NBTTagCompound sent;
 
         Fluids(MetaTileEntityMEInputAssembly machine) {
-            super(grid(true), 29, machine.fluids);
+            super(grid(true), MATRIX_Y, machine.fluids);
             this.machine = machine;
             clearAllWidgets();
             for (int i = 0; i < SIZE; i++) addWidget(new FluidCell(this, i));
@@ -276,16 +363,6 @@ final class InputWidgets extends AbstractWidgetGroup {
             }
         }
 
-        @Override @SideOnly(Side.CLIENT)
-        public void drawInBackground(int mx, int my, float partial, IRenderContext context) {
-            draw(this, true, mx, my);
-        }
-
         AmountSetSlot<?> popup() { return amountSetWidget; }
-
-        @Override @SideOnly(Side.CLIENT)
-        public void drawInForeground(int mx, int my) {
-            hover(this, amountSetWidget, mx, my);
-        }
     }
 }
