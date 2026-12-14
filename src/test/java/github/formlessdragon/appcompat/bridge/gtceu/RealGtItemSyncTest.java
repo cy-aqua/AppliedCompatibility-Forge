@@ -39,7 +39,10 @@ class RealGtItemSyncTest {
   var loader=new github.formlessdragon.appcompat.AppCompatLateMixinLoader();
   try(var in=getClass().getClassLoader().getResourceAsStream("github/formlessdragon/appcompat/AppCompatLateMixinLoader.class")) {
    var node=new org.objectweb.asm.tree.ClassNode();new org.objectweb.asm.ClassReader(in).accept(node,0);
-   assertTrue(node.invisibleAnnotations!=null && node.invisibleAnnotations.get(0).desc.equals("Lzone/rong/mixinbooter/MixinLoader;"));
+   // MixinBooter 10.7 discovers ILateMixinLoader directly. An annotation queues it twice.
+   assertTrue(node.interfaces.contains("zone/rong/mixinbooter/ILateMixinLoader"));
+   if (node.invisibleAnnotations != null) for (var annotation : node.invisibleAnnotations)
+    assertNotEquals("Lzone/rong/mixinbooter/MixinLoader;", annotation.desc);
   } catch(java.io.IOException ex) {throw new RuntimeException(ex);}
   assertEquals(java.util.List.of("appcompat.quantity.mixin.json", "appcompat.stocking.mixin.json", "appcompat.pattern-diagnostics.mixin.json"),loader.getMixinConfigs());
  }

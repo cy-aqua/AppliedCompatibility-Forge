@@ -12,6 +12,9 @@ public class ClientProxy extends CommonProxy {
 
     public void preInit(FMLPreInitializationEvent event) {
         super.preInit(event);
+        if (Loader.isModLoaded("gregtech")) {
+            github.formlessdragon.appcompat.bridge.gtceu.assembly.AssemblyTextures.init();
+        }
     }
 
     public void init(FMLInitializationEvent event) {

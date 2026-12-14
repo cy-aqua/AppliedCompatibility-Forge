@@ -23,6 +23,10 @@ public class AppliedCompatibility {
     @Mod.EventHandler
     public void preInit(FMLPreInitializationEvent event) {
         appeng.core.sync.network.NetworkHandler.instance().initialize();
+        if (net.minecraftforge.fml.common.Loader.isModLoaded("gregtech")) {
+            net.minecraftforge.common.MinecraftForge.EVENT_BUS.register(
+                github.formlessdragon.appcompat.bridge.gtceu.assembly.MEAssemblies.class);
+        }
         proxy.preInit(event);
     }
 

@@ -1,0 +1,135 @@
+package github.formlessdragon.appcompat.bridge.gtceu.assembly;
+
+import appeng.api.storage.IMEMonitor;
+import appeng.api.storage.data.*;
+import gregtech.api.capability.IDataStickIntractable;
+import gregtech.api.capability.IGhostSlotConfigurable;
+import gregtech.api.capability.impl.*;
+import gregtech.api.gui.*;
+import gregtech.api.gui.widgets.GhostCircuitSlotWidget;
+import gregtech.api.gui.widgets.SlotWidget;
+import gregtech.api.metatileentity.MetaTileEntity;
+import gregtech.api.metatileentity.interfaces.IGregTechTileEntity;
+import gregtech.api.metatileentity.multiblock.*;
+import gregtech.common.metatileentities.multi.multiblockpart.appeng.slot.*;
+import net.minecraft.entity.player.EntityPlayer;
+import net.minecraft.item.ItemStack;
+import net.minecraft.nbt.NBTTagCompound;
+import net.minecraft.util.ResourceLocation;
+import net.minecraft.util.text.TextComponentTranslation;
+import net.minecraftforge.fluids.FluidStack;
+import net.minecraftforge.items.IItemHandlerModifiable;
+
+import java.util.Arrays;
+import java.util.List;
+
+public final class MetaTileEntityMEInputAssembly extends MEAssembly
+        implements IDataStickIntractable, IGhostSlotConfigurable {
+    ExportOnlyAEItemList items;
+    ExportOnlyAEFluidList fluids;
+    private GhostCircuitItemStackHandler circuit;
+    private NotifiableItemStackHandler extra;
+    final InputBuffer buffer;
+
+    public MetaTileEntityMEInputAssembly(ResourceLocation id) {
+        super(id, false);
+        buffer = new InputBuffer(items.getInventory(), fluids.getInventory());
+    }
+
+    @Override public MetaTileEntity createMetaTileEntity(IGregTechTileEntity holder) {
+        return new MetaTileEntityMEInputAssembly(metaTileEntityId);
+    }
+
+    @Override protected IItemHandlerModifiable createImportItemHandler() {
+        items = new ExportOnlyAEItemList(this, InputBuffer.SIZE, this);
+        circuit = new GhostCircuitItemStackHandler(this);
+        circuit.addNotifiableMetaTileEntity(this);
+        extra = new NotifiableItemStackHandler(this, 1, this, false);
+        return new ItemHandlerList(Arrays.asList(items, circuit, extra));
+    }
+
+    @Override protected FluidTankList createImportFluidHandler() {
+        fluids = new ExportOnlyAEFluidList(this, InputBuffer.SIZE, this);
+        for (int i = 0; i < InputBuffer.SIZE; i++) {
+            fluids.getInventory()[i] = new TaggedTank(this);
+        }
+        return new FluidTankList(false, fluids.getInventory());
+    }
+
+    static final class TaggedTank extends ExportOnlyAEFluidSlot {
+        TaggedTank(MetaTileEntity holder) { super(holder, holder); }
+
+        @Override public FluidStack drain(int amount, boolean commit) {
+            if (amount <= 0 || getStock() == null) return null;
+            FluidStack result = getStock().getFluidStack();
+            result.amount = Math.min(result.amount, amount);
+            if (commit) super.drain(result.amount, true);
+            return result;
+        }
+    }
+
+    @Override public List<MultiblockAbility<?>> getAbilities() {
+        return List.of(MultiblockAbility.IMPORT_ITEMS, MultiblockAbility.IMPORT_FLUIDS);
+    }
+
+    @Override public void registerAbilities(AbilityInstances abilities) {
+        if (abilities.isKey(MultiblockAbility.IMPORT_ITEMS)) abilities.add(importItems);
+        if (abilities.isKey(MultiblockAbility.IMPORT_FLUIDS)) abilities.addAll(Arrays.asList(buffer.fluids));
+    }
+
+    @Override void transfer(IMEMonitor<IAEItemStack> itemNet, IMEMonitor<IAEFluidStack> fluidNet) {
+        var source = getActionSource();
+        for (var slot : buffer.items) InputBuffer.balance(slot, itemNet, source);
+        for (var tank : buffer.fluids) InputBuffer.balance(tank, fluidNet, source);
+    }
+
+    @Override public boolean hasGhostCircuitInventory() { return true; }
+
+    @Override public void setGhostCircuitConfig(int value) {
+        if (value >= -1 && value <= 32 && value != circuit.getCircuitValue()) {
+            circuit.setCircuitValue(value);
+            markDirty();
+        }
+    }
+
+    @Override void save(NBTTagCompound tag) {
+        tag.setTag("Inputs", buffer.write(false, circuit.getCircuitValue()));
+        tag.setTag("Extra", extra.serializeNBT());
+    }
+
+    @Override void restore(NBTTagCompound tag) {
+        circuit.setCircuitValue(buffer.read(tag.getCompoundTag("Inputs"), false, -1));
+        if (tag.hasKey("Extra", 10)) extra.deserializeNBT(tag.getCompoundTag("Extra"));
+    }
+
+    @Override public void onDataStickLeftClick(EntityPlayer player, ItemStack stick) {
+        if (player.world.isRemote || !player.canPlayerEdit(getPos(), getFrontFacing(), stick)) return;
+        stick.setTagCompound(buffer.write(true, circuit.getCircuitValue()));
+        stick.setTranslatableName(getMetaFullName());
+        player.sendStatusMessage(new TextComponentTranslation("gregtech.machine.me.import_copy_settings"), true);
+    }
+
+    @Override public boolean onDataStickRightClick(EntityPlayer player, ItemStack stick) {
+        NBTTagCompound tag = stick.getTagCompound();
+        if (tag == null || !(tag.hasKey("MEInputBus", 10) || tag.hasKey("MEInputHatch", 10))
+                || !player.canPlayerEdit(getPos(), getFrontFacing(), stick)) return false;
+        if (!player.world.isRemote) {
+            setGhostCircuitConfig(buffer.read(tag, true, circuit.getCircuitValue()));
+            markDirty();
+            player.sendStatusMessage(new TextComponentTranslation("gregtech.machine.me.import_paste_settings"), true);
+        }
+        return true;
+    }
+
+    @Override protected ModularUI createUI(EntityPlayer player) {
+        return ModularUI.builder(GuiTextures.BACKGROUND, 356, 198)
+            .widget(new AssemblyPanel(this))
+            .widget(new SlotWidget(extra, 0, 169, 55).setBackgroundTexture(GuiTextures.SLOT)
+                .setTooltipText("gregtech.gui.me_bus.extra_slot"))
+            .widget(new GhostCircuitSlotWidget(circuit, 0, 169, 77)
+                .setBackgroundTexture(GuiTextures.SLOT, GuiTextures.INT_CIRCUIT_OVERLAY))
+            .bindPlayerInventory(player.inventory, GuiTextures.SLOT, 97, 114)
+            .widget(new InputWidgets(this))
+            .build(getHolder(), player);
+    }
+}
