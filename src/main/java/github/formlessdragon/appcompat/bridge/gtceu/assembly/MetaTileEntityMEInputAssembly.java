@@ -127,7 +127,10 @@ public final class MetaTileEntityMEInputAssembly extends MEAssembly
             .widget(new SlotWidget(extra, 0, 169, 55).setBackgroundTexture(GuiTextures.SLOT)
                 .setTooltipText("gregtech.gui.me_bus.extra_slot"))
             .widget(new GhostCircuitSlotWidget(circuit, 0, 169, 77)
-                .setBackgroundTexture(GuiTextures.SLOT, GuiTextures.INT_CIRCUIT_OVERLAY))
+                .setBackgroundTexture(GuiTextures.SLOT, GuiTextures.INT_CIRCUIT_OVERLAY)
+                // Without a tooltip the widget hands null to String.format while hovering and throws;
+                // the key is the one GregTech's own circuit slot uses.
+                .setTooltipText("gregtech.gui.configurator_slot.tooltip"))
             .bindPlayerInventory(player.inventory, GuiTextures.SLOT, 97, 114)
             .widget(new InputWidgets(this))
             .build(getHolder(), player);
