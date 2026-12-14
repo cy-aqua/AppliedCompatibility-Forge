@@ -229,7 +229,7 @@ final class InputWidgets extends AbstractWidgetGroup {
             int stackY = pos.y + 1;
             if (config != null) {
                 white();
-                RenderUtil.drawFluidForGui(config.getFluidStack(), config.getFluidStack().amount, stackX, stackY, 16, 16);
+                AssemblyPanel.drawFluid(config, stackX, stackY);
                 white();
                 String amountStr = TextFormattingUtil.formatLongToCompactString(config.getStackSize(), 4) + "L";
                 drawStringFixedCorner(amountStr, stackX + 17, stackY + 17, 0xffffff, true, 0.5F);
@@ -237,7 +237,7 @@ final class InputWidgets extends AbstractWidgetGroup {
             }
             if (stock != null) {
                 white();
-                RenderUtil.drawFluidForGui(stock.getFluidStack(), stock.getFluidStack().amount, stackX + STOCK, stackY, 16, 16);
+                AssemblyPanel.drawFluid(stock, stackX + STOCK, stackY);
                 white();
                 String amountStr = TextFormattingUtil.formatLongToCompactString(stock.getStackSize(), 4) + "L";
                 drawStringFixedCorner(amountStr, stackX + STOCK + 17, stackY + 17, 0xffffff, true, 0.5F);

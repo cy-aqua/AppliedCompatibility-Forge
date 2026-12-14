@@ -1,6 +1,8 @@
 package github.formlessdragon.appcompat.bridge.gtceu.assembly;
 
 import gregtech.api.gui.*;
+import appeng.api.storage.data.IAEFluidStack;
+import gregtech.client.utils.RenderUtil;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.GlStateManager;
 import net.minecraft.client.resources.I18n;
@@ -24,6 +26,13 @@ final class AssemblyPanel extends Widget {
     @SideOnly(Side.CLIENT)
     static void white() {
         GlStateManager.color(1F, 1F, 1F, 1F);
+    }
+
+    @SideOnly(Side.CLIENT)
+    static void drawFluid(IAEFluidStack fluid, int x, int y) {
+        var stack = fluid.getFluidStack();
+        // GT #2901 subtracts one from both dimensions before tiling the 16x16 sprite.
+        RenderUtil.drawFluidForGui(stack, stack.amount, x, y, 17, 17);
     }
 
     @SideOnly(Side.CLIENT)

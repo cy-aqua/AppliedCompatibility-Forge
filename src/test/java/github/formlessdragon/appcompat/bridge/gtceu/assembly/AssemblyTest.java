@@ -225,6 +225,49 @@ class AssemblyTest {
         assertEquals(8000, placed.buffer.fluids.getFirstItem().getStackSize());
     }
 
+    @Test void assemblyLabelsAndIcons() throws Exception {
+        assertEquals("1,000L", AssemblyLayout.quantity(1000, true));
+        for (String language : List.of("zh_cn", "en_us")) {
+            try (var input = getClass().getResourceAsStream("/assets/appcompat/lang/" + language + ".lang")) {
+                String text = new String(input.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
+                assertFalse(text.startsWith("\uFEFF"));
+                assertFalse(text.contains("  "));
+                for (String line : text.split("\n")) {
+                    if (!line.startsWith("ac.me.")) continue;
+                    String value = String.format(line.substring(line.indexOf('=') + 1), 1000);
+                    if (language.equals("zh_cn")) assertFalse(value.contains(" "), line);
+                }
+            }
+        }
+        for (String type : List.of("item", "fluid")) {
+            try (var input = getClass().getResourceAsStream("/assets/appcompat/textures/gui/reset_" + type + ".png")) {
+                var icon = javax.imageio.ImageIO.read(input);
+                assertEquals(18, icon.getWidth());
+                assertEquals(18, icon.getHeight());
+                assertEquals(type.equals("item") ? 0xff5a3a12 : 0xff12384f, icon.getRGB(3, 8));
+                assertEquals(0, icon.getRGB(0, 0));
+            }
+        }
+    }
+
+    @Test void shiftRightActionClearsSavedCircuit() throws Exception {
+        var machine = new MetaTileEntityMEInputAssembly(new ResourceLocation("gregtech:test_circuit"));
+        var slot = machine.circuitSlot();
+        assertInstanceOf(gregtech.api.gui.widgets.GhostCircuitSlotWidget.class, slot);
+        // Seed the value without constructing a circuit item before GT item registration.
+        var handler = MetaTileEntityMEInputAssembly.class.getDeclaredField("circuit");
+        handler.setAccessible(true);
+        var value = handler.getType().getDeclaredField("circuitValue");
+        value.setAccessible(true);
+        value.setInt(handler.get(machine), 12);
+        var data = new NBTTagCompound();
+        machine.save(data);
+        assertEquals(12, data.getCompoundTag("Inputs").getCompoundTag("MEInputBus").getByte("GhostCircuit"));
+        slot.handleClientAction(2, new net.minecraft.network.PacketBuffer(io.netty.buffer.Unpooled.EMPTY_BUFFER));
+        machine.save(data);
+        assertEquals(-1, data.getCompoundTag("Inputs").getCompoundTag("MEInputBus").getByte("GhostCircuit"));
+    }
+
     @Test void realConfigGroupsAndInputDrop() {
         var in = new MetaTileEntityMEInputAssembly(new ResourceLocation("gregtech:test_gui"));
         var items = new InputWidgets.Items(in);

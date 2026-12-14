@@ -304,8 +304,7 @@ final class OutputColumn extends ScrollableListWidget {
             int stackX = x + 1, stackY = y + 1;
             IAEFluidStack fluid = source.getAt(index);
             if (fluid != null) {
-                RenderUtil.drawFluidForGui(fluid.getFluidStack(),
-                    (int)Math.min(Integer.MAX_VALUE, fluid.getStackSize()), stackX, stackY, 16, 16);
+                AssemblyPanel.drawFluid(fluid, stackX, stackY);
                 GlStateManager.color(1F, 1F, 1F, 1F);
                 drawStringSized(AssemblyLayout.quantity(fluid.getStackSize(), true), x + 22, y + 5,
                     AssemblyPanel.BLUE, false, 1F, false);

@@ -26,7 +26,7 @@ final class AssemblyLayout {
     }
 
     static String quantity(long count, boolean fluid) {
-        return String.format(Locale.ROOT, fluid ? "%,d L" : "%,d", count);
+        return String.format(Locale.ROOT, fluid ? "%,dL" : "%,d", count);
     }
 
     private static final String[] UNITS = {"", "k", "M", "G", "T", "P", "E"};

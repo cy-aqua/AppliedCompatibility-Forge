@@ -3,18 +3,19 @@ package github.formlessdragon.appcompat.bridge.gtceu.assembly;
 import gregtech.api.gui.GuiTextures;
 import gregtech.api.gui.IRenderContext;
 import gregtech.api.gui.Widget;
+import gregtech.api.gui.resources.TextureArea;
 import gregtech.api.gui.widgets.AbstractWidgetGroup;
 import gregtech.api.gui.widgets.ClickButtonWidget;
 import gregtech.api.util.LocalizationUtils;
 import gregtech.api.util.Position;
 import gregtech.api.util.Size;
-import net.minecraft.client.renderer.BufferBuilder;
+import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.GlStateManager;
-import net.minecraft.client.renderer.Tessellator;
-import net.minecraft.client.renderer.vertex.DefaultVertexFormats;
 import net.minecraft.item.ItemStack;
 import net.minecraft.network.PacketBuffer;
+import net.minecraft.util.ResourceLocation;
 import net.minecraftforge.fml.relauncher.Side;
+import net.minecraft.util.ResourceLocation;
 import net.minecraftforge.fml.relauncher.SideOnly;
 
 import java.util.ArrayList;
@@ -61,21 +62,12 @@ final class InputButtons extends AbstractWidgetGroup {
     static final class ActionButton extends ClickButtonWidget {
         enum Style { CLEAR, INITIAL, SCALE, DELTA }
 
-        private static final String[] RESET_ARROW = {
-            "........###.",
-            "...########.",
-            "..###..####.",
-            ".##......##.",
-            ".##......##.",
-            ".#........#.",
-            ".#..........",
-            ".##.........",
-            ".##.........",
-            "..###.......",
-            "...#####....",
-            "............"
-        };
-        private static final int COLOR_SHADOW = 0xff3d3d3d;
+        private static final TextureArea RESET_ITEM = resetIcon("item");
+        private static final TextureArea RESET_FLUID = resetIcon("fluid");
+
+        private static TextureArea resetIcon(String type) {
+            return new TextureArea(new ResourceLocation("appcompat", "textures/gui/reset_" + type + ".png"), 0, 0, 1, 1);
+        }
 
         private final MetaTileEntityMEInputAssembly machine;
         private final boolean fluid;
@@ -119,7 +111,11 @@ final class InputButtons extends AbstractWidgetGroup {
                 if (style == Style.CLEAR) {
                     (fluid ? GuiTextures.BUTTON_FLUID_VOID : GuiTextures.BUTTON_ITEM_VOID).draw(x, y, 18, 18);
                 } else {
-                    drawBitmap(RESET_ARROW, x + 3, y + 3, fluid ? 0xff12384f : 0xff5a3a12);
+                    GlStateManager.enableTexture2D();
+                    GlStateManager.enableBlend();
+                    GlStateManager.blendFunc(GlStateManager.SourceFactor.SRC_ALPHA, GlStateManager.DestFactor.ONE_MINUS_SRC_ALPHA);
+                    (fluid ? RESET_FLUID : RESET_ITEM).draw(x, y, w, h);
+                    GlStateManager.disableBlend();
                 }
                 GlStateManager.color(1F, 1F, 1F, 1F);
                 return;
@@ -132,10 +128,7 @@ final class InputButtons extends AbstractWidgetGroup {
                 Widget.drawSolidRect(x + 1, y + h - 1, w - 1, 1, 0xff373737);
                 GlStateManager.color(1F, 1F, 1F, 1F);
                 String text = (isShiftDown() ? "/" : "x") + amount;
-                int textWidth = pixelTextWidth(text);
-                int textX = x + (w - textWidth + 1) / 2;
-                int textY = y + (h - 6) / 2;
-                drawPixelText(text, textX, textY, 0xffffffff, COLOR_SHADOW);
+                drawLabel(text, x, y, w, h);
                 return;
             }
             Widget.drawGradientRect(x + 1, y + 1, w - 2, h - 2, 0xff9e9e9e, 0xff848484);
@@ -148,7 +141,17 @@ final class InputButtons extends AbstractWidgetGroup {
             Widget.drawSolidRect(x + 1, y + h - 1, w - 2, 1, 0xff4a4a4a);
             GlStateManager.color(1F, 1F, 1F, 1F);
             String text = (isShiftDown() ? "-" : "+") + amount;
-            drawPixelText(text, x + 2, y + (h - 6) / 2, 0xffffffff, COLOR_SHADOW);
+            drawLabel(text, x, y, w, h);
+        }
+
+        @SideOnly(Side.CLIENT)
+        private static void drawLabel(String text, int x, int y, int w, int h) {
+            var font = Minecraft.getMinecraft().fontRenderer;
+            int width = font.getStringWidth(text);
+            float scale = Math.min(0.8F, (w - 2F) / Math.max(1, width));
+            drawStringSized(text, x + (w - width * scale) / 2, y + (h - font.FONT_HEIGHT * scale) / 2,
+                0xffffff, true, scale, false);
+            AssemblyPanel.white();
         }
 
         @Override @SideOnly(Side.CLIENT)
@@ -190,120 +193,5 @@ final class InputButtons extends AbstractWidgetGroup {
                 fluid, operation, amount, click.isShiftClick);
             machine.markDirty();
         }
-    }
-
-    private static final class Glyph {
-        final int width;
-        final int top;
-        final String[] rows;
-
-        Glyph(int width, int top, String... rows) {
-            this.width = width;
-            this.top = top;
-            this.rows = rows;
-        }
-    }
-
-    private static Glyph glyph(char c) {
-        switch (c) {
-            case '0':
-                return new Glyph(4, 0, ".##.", "#..#", "#..#", "#..#", "#..#", ".##.");
-            case '1':
-                return new Glyph(4, 0, ".#..", "##..", ".#..", ".#..", ".#..", "###.");
-            case '2':
-                return new Glyph(4, 0, ".##.", "#..#", "...#", "..#.", ".#..", "####");
-            case '3':
-                return new Glyph(4, 0, ".##.", "#..#", "...#", ".##.", "...#", ".##.");
-            case '5':
-                return new Glyph(4, 0, "####", "#...", "###.", "...#", "#..#", ".##.");
-            case 'x':
-                return new Glyph(4, 2, "#..#", ".##.", ".##.", "#..#");
-            case '+':
-                return new Glyph(3, 1, ".#.", "###", ".#.");
-            case '-':
-                return new Glyph(3, 3, "###");
-            case '/':
-                return new Glyph(4, 0, "...#", "...#", "..#.", ".#..", "#...", "#...");
-            default:
-                return new Glyph(2, 0, "..", "..", "..", "..", "..", "..");
-        }
-    }
-
-    private static int pixelTextWidth(String text) {
-        int width = 0;
-        for (int i = 0; i < text.length(); i++) {
-            if (i > 0) width++;
-            width += glyph(text.charAt(i)).width;
-        }
-        return width;
-    }
-
-    @SideOnly(Side.CLIENT)
-    private static void drawPixelText(String text, int x, int y, int color, int shadowColor) {
-        drawPixelPass(text, x + 1, y + 1, shadowColor);
-        drawPixelPass(text, x, y, color);
-    }
-
-    @SideOnly(Side.CLIENT)
-    private static void drawPixelPass(String text, int x, int y, int color) {
-        if (text.isEmpty()) return;
-        BufferBuilder buf = beginRects();
-        int cursor = x;
-        for (int i = 0; i < text.length(); i++) {
-            Glyph glyph = glyph(text.charAt(i));
-            for (int row = 0; row < glyph.rows.length; row++) {
-                String line = glyph.rows[row];
-                for (int col = 0; col < line.length(); col++) {
-                    if (line.charAt(col) == '#') rect(buf, cursor + col, y + glyph.top + row, color);
-                }
-            }
-            cursor += glyph.width + 1;
-        }
-        endRects();
-    }
-
-    @SideOnly(Side.CLIENT)
-    private static void drawBitmap(String[] rows, int x, int y, int color) {
-        BufferBuilder buf = beginRects();
-        for (int row = 0; row < rows.length; row++) {
-            String line = rows[row];
-            for (int col = 0; col < line.length(); col++) {
-                if (line.charAt(col) == 'a') rect(buf, x + col, y + row, color);
-            }
-        }
-        endRects();
-    }
-
-    @SideOnly(Side.CLIENT)
-    private static BufferBuilder beginRects() {
-        GlStateManager.color(1F, 1F, 1F, 1F);
-        GlStateManager.enableBlend();
-        GlStateManager.disableTexture2D();
-        GlStateManager.tryBlendFuncSeparate(GlStateManager.SourceFactor.SRC_ALPHA,
-            GlStateManager.DestFactor.ONE_MINUS_SRC_ALPHA, GlStateManager.SourceFactor.ONE, GlStateManager.DestFactor.ZERO);
-        Tessellator tessellator = Tessellator.getInstance();
-        BufferBuilder buffer = tessellator.getBuffer();
-        buffer.begin(7, DefaultVertexFormats.POSITION_COLOR);
-        return buffer;
-    }
-
-    @SideOnly(Side.CLIENT)
-    private static void endRects() {
-        Tessellator.getInstance().draw();
-        GlStateManager.enableTexture2D();
-        GlStateManager.disableBlend();
-        GlStateManager.color(1F, 1F, 1F, 1F);
-    }
-
-    @SideOnly(Side.CLIENT)
-    private static void rect(BufferBuilder buffer, int x, int y, int color) {
-        float a = (color >>> 24 & 0xff) / 255F;
-        float r = (color >>> 16 & 0xff) / 255F;
-        float g = (color >>> 8 & 0xff) / 255F;
-        float b = (color & 0xff) / 255F;
-        buffer.pos(x, y + 1, 0.0).color(r, g, b, a).endVertex();
-        buffer.pos(x + 1, y + 1, 0.0).color(r, g, b, a).endVertex();
-        buffer.pos(x + 1, y, 0.0).color(r, g, b, a).endVertex();
-        buffer.pos(x, y, 0.0).color(r, g, b, a).endVertex();
     }
 }

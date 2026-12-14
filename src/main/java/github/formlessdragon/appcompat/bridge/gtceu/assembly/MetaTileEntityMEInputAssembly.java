@@ -123,6 +123,18 @@ public final class MetaTileEntityMEInputAssembly extends MEAssembly
         return true;
     }
 
+    SlotWidget circuitSlot() {
+        return new GhostCircuitSlotWidget(circuit, 0, 169, 91)
+            .setBackgroundTexture(GuiTextures.SLOT, GuiTextures.INT_CIRCUIT_OVERLAY)
+            .setConsumer(slot -> {
+                int value = circuit.getCircuitValue();
+                String display = value == GhostCircuitItemStackHandler.NO_CONFIG
+                    ? new TextComponentTranslation("gregtech.gui.configurator_slot.no_value").getFormattedText()
+                    : String.valueOf(value);
+                slot.setTooltipText("gregtech.gui.configurator_slot.tooltip", display);
+            });
+    }
+
     @Override protected ModularUI createUI(EntityPlayer player) {
         return ModularUI.builder(GuiTextures.BACKGROUND, AssemblyLayout.INPUT_WIDTH, AssemblyLayout.INPUT_HEIGHT)
             .widget(new AssemblyPanel(this))
@@ -135,11 +147,7 @@ public final class MetaTileEntityMEInputAssembly extends MEAssembly
             .widget(new PowerButton(169, 47, 18, 18, this).setTooltipText("ac.me.toggle"))
             .widget(new SlotWidget(extra, 0, 169, 69).setBackgroundTexture(GuiTextures.SLOT)
                 .setTooltipText("gregtech.gui.me_bus.extra_slot"))
-            .widget(new GhostCircuitSlotWidget(circuit, 0, 169, 91)
-                .setBackgroundTexture(GuiTextures.SLOT, GuiTextures.INT_CIRCUIT_OVERLAY)
-                // Without a tooltip the widget hands null to String.format while hovering and throws;
-                // the key is the one GregTech's own circuit slot uses.
-                .setTooltipText("gregtech.gui.configurator_slot.tooltip"))
+            .widget(circuitSlot())
             .widget(new InputWidgets(this))
             .widget(new InputButtons(this))
             .bindPlayerInventory(player.inventory, GuiTextures.SLOT,
