@@ -8,12 +8,14 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Redirect;
 
 /**
- * Stops a held key from ticking its binding again while raw key repeats are off.
+ * Stops a held key from ticking its binding again on every repeat event.
  * <p>
  * lwjgl3ify runs {@code KeyBinding.onTick} for every key event that is not a release, so holding a key
- * keeps re-arming the press time and bindings fire again after the key is let go. Only a repeat is
- * skipped here, and only while neither repeat switch is on; a press still ticks, the release path and
- * the binding state call are left untouched, so nothing that waits for a release is affected.
+ * keeps re-arming the press time and bindings fire again after the key is let go. Any {@code REPEATED}
+ * event is skipped unconditionally, regardless of whether repeat events or always-repeat keys happen to
+ * be left enabled by a mod screen. A press still ticks, the release path and the binding state call
+ * ({@code func_74510_a}) are left untouched, so holding a key keeps {@code isKeyDown} true and nothing
+ * that waits for a release is affected.
  */
 @Mixin(remap = false, targets = "me.eigenraven.lwjgl3ify.client.ClientProxy$McKeybindHandler")
 public abstract class MixinMcKeybindHandler {
@@ -27,9 +29,7 @@ public abstract class MixinMcKeybindHandler {
         remap = false)
     private void appcompat$skipRepeatOnTick(int key, InputEvents.KeyEvent event) {
         boolean repeated = event != null && event.action == InputEvents.KeyAction.REPEATED;
-        if (KeyGuardPolicy.shouldCallOnTick(repeated,
-                org.lwjglx.input.Keyboard.areRepeatEventsEnabled(),
-                me.eigenraven.lwjgl3ify.core.Config.INPUT_ALWAYS_REPEAT_KEYS)) {
+        if (KeyGuardPolicy.shouldCallOnTick(repeated)) {
             KeyBinding.onTick(key);
         }
     }

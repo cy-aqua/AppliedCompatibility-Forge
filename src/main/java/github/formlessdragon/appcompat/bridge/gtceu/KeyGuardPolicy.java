@@ -8,15 +8,22 @@ public final class KeyGuardPolicy {
 
     /**
      * @param repeated whether the event is a held-key repeat
-     * @param repeatEventsEnabled whether raw repeat events are enabled in the input layer
-     * @param alwaysRepeatKeys whether lwjgl3ify is configured to always repeat keys
+     * @return whether the binding tick should still run; any repeat is skipped, everything else ticks
+     */
+    public static boolean shouldCallOnTick(boolean repeated) {
+        return !repeated;
+    }
+
+    /**
+     * Legacy overload that also receives the input-layer repeat switches. Those switches are ignored:
+     * a repeat is always skipped even when repeat events or always-repeat keys are enabled.
+     *
+     * @param repeated whether the event is a held-key repeat
+     * @param repeatEventsEnabled ignored
+     * @param alwaysRepeatKeys ignored
      * @return whether the binding tick should still run
      */
     public static boolean shouldCallOnTick(boolean repeated, boolean repeatEventsEnabled, boolean alwaysRepeatKeys) {
-        if (!repeated) {
-            // A press (or anything that is not a repeat) always ticks as before.
-            return true;
-        }
-        return repeatEventsEnabled || alwaysRepeatKeys;
+        return shouldCallOnTick(repeated);
     }
 }
