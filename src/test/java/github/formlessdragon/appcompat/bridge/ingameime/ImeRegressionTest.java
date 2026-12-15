@@ -15,6 +15,7 @@ import org.objectweb.asm.tree.AnnotationNode;
 import org.objectweb.asm.tree.ClassNode;
 import org.objectweb.asm.tree.FieldNode;
 import org.objectweb.asm.tree.JumpInsnNode;
+import org.objectweb.asm.tree.InvokeDynamicInsnNode;
 import org.objectweb.asm.tree.MethodInsnNode;
 import org.objectweb.asm.tree.MethodNode;
 import org.objectweb.asm.tree.TypeInsnNode;
@@ -22,6 +23,11 @@ import org.objectweb.asm.tree.TypeInsnNode;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
+import java.lang.invoke.MethodHandle;
+import java.lang.invoke.MethodHandles;
+import java.lang.invoke.MethodType;
+import java.net.URL;
+import java.net.URLClassLoader;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -32,10 +38,14 @@ import java.util.List;
 import java.util.Map;
 import java.util.jar.JarEntry;
 import java.util.jar.JarFile;
+import java.util.concurrent.Callable;
+import java.util.concurrent.FutureTask;
+import java.util.concurrent.TimeUnit;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -207,7 +217,9 @@ class ImeRegressionTest {
             GATE_INTERNAL,
             PLUGIN_INTERNAL,
             MIXIN_INTERNAL,
-            BRIDGE_INTERNAL
+            BRIDGE_INTERNAL,
+            BRIDGE_INTERNAL.replace("IngameImeHwndBridge", "ImeThreadBridge"),
+            MIXIN_INTERNAL.replace("MixinIngameImeInternal", "MixinRustImeLibrary")
         };
         for (final String internalName : safeClasses) {
             final String text = new String(readClassBytes(internalName), StandardCharsets.ISO_8859_1);
@@ -295,8 +307,9 @@ class ImeRegressionTest {
         assertEquals(0, root.getAsJsonArray("mixins").size());
         assertEquals(0, root.getAsJsonArray("server").size());
         final JsonArray client = root.getAsJsonArray("client");
-        assertEquals(1, client.size());
+        assertEquals(2, client.size());
         assertEquals("MixinIngameImeInternal", client.get(0).getAsString());
+        assertEquals("MixinRustImeLibrary", client.get(1).getAsString());
     }
 
     @Test
@@ -318,7 +331,7 @@ class ImeRegressionTest {
         for (final MethodNode method : node.methods) {
             final AnnotationNode inject = findAnnotation(method.visibleAnnotations, method.invisibleAnnotations,
                 "Lorg/spongepowered/asm/mixin/injection/Inject;");
-            if (inject == null) {
+            if (inject == null || !method.name.equals("appcompat$resolveSdlWin32Hwnd")) {
                 continue;
             }
             injectCount++;
@@ -465,6 +478,133 @@ class ImeRegressionTest {
         assertNotNull(createInputCtx, "IngameIME Internal.createInputCtx()V must exist");
         assertEquals(1, countCalls(createInputCtx, "com/dhj/ingameime/Internal", "getWindowHandle", "()J"),
             "createInputCtx must be the single caller of getWindowHandle");
+    }
+
+    @Test
+    void realJarsMatchThreadAndCallbackContracts() throws Exception {
+        final Path mods = Paths.get("../gtlite-minimal-test/stage5/full/mods");
+        final Path ime = mods.resolve("ingameime-1.0.2.jar");
+        final Path game = mods.resolve("gamefixerupper-7abe7d9.dirty.jar");
+        final ClassNode exec = readJarClass(game, "me/eigenraven/lwjgl3ify/client/MainThreadExec.class");
+        assertNotNull(findMethod(exec, "isMainThread", "()Z"));
+        final MethodNode run = findMethod(exec, "runOnMainThread",
+            "(Ljava/util/concurrent/Callable;)Ljava/lang/Object;");
+        assertNotNull(run);
+        assertEquals(1, countCalls(run, exec.name, "isMainThread", "()Z"));
+        final ClassNode marker = readClassResource(MIXIN_INTERNAL.replace("MixinIngameImeInternal", "MixinRustImeLibrary"));
+        final AnnotationNode mixin = findAnnotation(marker.visibleAnnotations, marker.invisibleAnnotations,
+            "Lorg/spongepowered/asm/mixin/Mixin;");
+        assertEquals(List.of("com.dhj.ingameime.rust.RustImeLibrary"), annotationValues(mixin).get("targets"));
+        verifyDispatchSites(readJarClass(ime, "com/dhj/ingameime/rust/RustImeLibrary.class"), 20);
+        final ClassNode internal = readJarClass(ime, "com/dhj/ingameime/Internal.class");
+        verifyDispatchSites(internal, 8);
+        final ClassNode proxy = readJarClass(ime, "com/dhj/ingameime/ClientProxy.class");
+        final MethodNode tick = findMethod(proxy, "onClientTick",
+            "(Lnet/minecraftforge/fml/common/gameevent/TickEvent$ClientTickEvent;)V");
+        assertEquals(1, countCalls(tick, internal.name, "pollLinuxEvents", "()V"));
+        verifyCallbackHook(internal, "drainCallbacks", "pollLinuxEvents", "HEAD");
+        verifyCallbackHook(internal, "clearCallbacks", "destroyInputCtx", "RETURN");
+    }
+
+    private static void verifyCallbackHook(final ClassNode internal, final String hook, final String target,
+                                           final String at) throws IOException {
+        assertNotNull(findMethod(internal, target, "()V"));
+        final MethodNode method = findMethod(readClassResource(MIXIN_INTERNAL), "appcompat$" + hook,
+            "(Lorg/spongepowered/asm/mixin/injection/callback/CallbackInfo;)V");
+        final Map<String, Object> values = annotationValues(findAnnotation(method.visibleAnnotations,
+            method.invisibleAnnotations, "Lorg/spongepowered/asm/mixin/injection/Inject;"));
+        assertEquals(List.of(target), values.get("method"));
+        assertEquals(at, annotationValues(annotationList(values.get("at")).get(0)).get("value"));
+        assertEquals(1, countCalls(method, ImeThreadBridge.class.getName().replace('.', '/'), hook, "()V"));
+    }
+
+    private static void verifyDispatchSites(final ClassNode node, final int expected) {
+        new IngameImeMixinPlugin().postApply(node.name.replace('/', '.'), node, "", null);
+        int count = 0;
+        for (final MethodNode method : node.methods) {
+            for (final AbstractInsnNode instruction : method.instructions.toArray()) {
+                if (instruction instanceof InvokeDynamicInsnNode indy
+                    && indy.bsm.getOwner().equals(ImeThreadBridge.class.getName().replace('.', '/'))) {
+                    assertEquals("bootstrap", indy.bsm.getName());
+                    assertNotNull(findMethod(node, indy.name, indy.desc));
+                    assertTrue(indy.name.startsWith("rust_ime_library_") || indy.name.matches("handle.*Callback"));
+                    count++;
+                }
+            }
+        }
+        assertEquals(expected, count);
+    }
+
+    @Test
+    void absentSdlOrExecutorLeavesTheOriginalCallAvailable() throws Throwable {
+        assertNull(ImeThreadBridge.discover(ClassLoader.getPlatformClassLoader()));
+        final URL sdl = Paths.get("../gtlite-minimal-test/libraries/lwjgl-sdl-3.4.3.jar").toUri().toURL();
+        try (URLClassLoader loader = new URLClassLoader(new URL[] {sdl}, ClassLoader.getPlatformClassLoader())) {
+            Class.forName(IngameImeHwndBridge.SDL_VIDEO_CLASS, false, loader);
+            assertNull(ImeThreadBridge.discover(loader));
+        }
+        // A bootstrap-loaded caller cannot see either optional jar, even on a full mod test classpath.
+        final MethodHandle original = ImeThreadBridge.bootstrap(MethodHandles.publicLookup().in(Long.class), "reverseBytes",
+            MethodType.methodType(long.class, long.class)).dynamicInvoker();
+        assertEquals(Long.reverseBytes(42L), (long) original.invokeExact(42L));
+    }
+
+    private static long identity(final long value) {
+        return value;
+    }
+
+    public static final class TestExecutor {
+        static volatile Thread owner;
+
+        public static boolean isMainThread() {
+            return Thread.currentThread() == owner;
+        }
+
+        public static Object runOnMainThread(final Callable<Object> action) throws Exception {
+            assertFalse(isMainThread(), "Re-entry must not submit and wait on the same executor");
+            final FutureTask<Object> task = new FutureTask<>(action);
+            owner = new Thread(task, "test-window");
+            owner.setDaemon(true);
+            owner.start();
+            return task.get(5, TimeUnit.SECONDS);
+        }
+    }
+
+    @Test
+    void windowCallsAreSynchronousReentrantAndCallbacksDoNotBlock() throws Throwable {
+        final ImeThreadBridge.Window window = new ImeThreadBridge.Window(TestExecutor.class);
+        final MethodHandles.Lookup lookup = MethodHandles.lookup();
+        final List<String> received = new ArrayList<>();
+        final MethodHandle callback = ImeThreadBridge.link(lookup.findStatic(ImeRegressionTest.class, "receive",
+            MethodType.methodType(void.class, List.class, String[].class, int.class)).bindTo(received), null);
+        final MethodHandle nested = ImeThreadBridge.link(lookup.findStatic(ImeRegressionTest.class, "identity",
+            MethodType.methodType(long.class, long.class)), window);
+        final MethodHandle call = ImeThreadBridge.link(lookup.findStatic(ImeRegressionTest.class, "create",
+            MethodType.methodType(long.class, MethodHandle.class, MethodHandle.class, long.class, int.class, boolean.class))
+            .bindTo(nested).bindTo(callback), window);
+        assertEquals(42L, (long) call.invokeExact(40L, 2, true));
+        assertTrue(received.isEmpty());
+        ImeThreadBridge.drainCallbacks();
+        assertEquals(List.of("candidate"), received);
+        callback.invokeExact(new String[] {"old context"}, 0);
+        ImeThreadBridge.clearCallbacks();
+        ImeThreadBridge.drainCallbacks();
+        assertEquals(List.of("candidate"), received);
+    }
+
+    private static long create(final MethodHandle nested, final MethodHandle callback, final long value,
+                               final int offset, final boolean enabled) throws Throwable {
+        assertTrue(TestExecutor.isMainThread());
+        assertTrue(enabled);
+        final String[] candidates = {"candidate"};
+        callback.invokeExact(candidates, 0);
+        candidates[0] = "reused";
+        return (long) nested.invokeExact(value + offset);
+    }
+
+    private static void receive(final List<String> received, final String[] candidates, final int index) {
+        assertFalse(TestExecutor.isMainThread());
+        received.add(candidates[index]);
     }
 
     private static int countCalls(final MethodNode method, final String owner, final String name,

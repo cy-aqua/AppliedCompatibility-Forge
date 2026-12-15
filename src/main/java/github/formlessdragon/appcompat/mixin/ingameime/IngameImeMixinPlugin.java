@@ -1,7 +1,13 @@
 package github.formlessdragon.appcompat.mixin.ingameime;
 
 import github.formlessdragon.appcompat.bridge.ingameime.IngameImeMixinGate;
+import org.objectweb.asm.Handle;
+import org.objectweb.asm.Opcodes;
+import org.objectweb.asm.tree.AbstractInsnNode;
 import org.objectweb.asm.tree.ClassNode;
+import org.objectweb.asm.tree.InvokeDynamicInsnNode;
+import org.objectweb.asm.tree.MethodInsnNode;
+import org.objectweb.asm.tree.MethodNode;
 import org.spongepowered.asm.mixin.extensibility.IMixinConfigPlugin;
 import org.spongepowered.asm.mixin.extensibility.IMixinInfo;
 
@@ -15,6 +21,13 @@ import java.util.Set;
  * references IngameIME or SDL classes.
  */
 public class IngameImeMixinPlugin implements IMixinConfigPlugin {
+
+    // Keep the original stack signature, including optional callback interfaces, without
+    // linking those types into AppCompat or changing any JNI registration names.
+    private static final Handle BOOTSTRAP = new Handle(Opcodes.H_INVOKESTATIC,
+        "github/formlessdragon/appcompat/bridge/ingameime/ImeThreadBridge", "bootstrap",
+        "(Ljava/lang/invoke/MethodHandles$Lookup;Ljava/lang/String;Ljava/lang/invoke/MethodType;)"
+            + "Ljava/lang/invoke/CallSite;", false);
 
     @Override
     public void onLoad(final String mixinPackage) {
@@ -47,5 +60,28 @@ public class IngameImeMixinPlugin implements IMixinConfigPlugin {
     @Override
     public void postApply(final String targetClassName, final ClassNode targetClass,
                           final String mixinClassName, final IMixinInfo mixinInfo) {
+        final boolean rust = "com.dhj.ingameime.rust.RustImeLibrary".equals(targetClassName);
+        if (!rust && !"com.dhj.ingameime.Internal".equals(targetClassName)) {
+            return;
+        }
+        for (final MethodNode method : targetClass.methods) {
+            for (final AbstractInsnNode insn : method.instructions.toArray()) {
+                if (!(insn instanceof MethodInsnNode call) || call.getOpcode() != Opcodes.INVOKESTATIC
+                    || !targetClass.name.equals(call.owner)) {
+                    continue;
+                }
+                if (rust ? call.name.startsWith("rust_ime_library_") : isUiCallback(call.name)) {
+                    method.instructions.set(call, new InvokeDynamicInsnNode(call.name, call.desc, BOOTSTRAP));
+                }
+            }
+        }
+    }
+
+    private static boolean isUiCallback(final String name) {
+        return switch (name) {
+            case "handlePreEditCallback", "handleCommitCallback",
+                 "handleCandidateListCallback", "handleInputModeCallback" -> true;
+            default -> false;
+        };
     }
 }
