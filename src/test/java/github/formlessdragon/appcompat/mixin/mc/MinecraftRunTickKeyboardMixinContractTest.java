@@ -64,7 +64,18 @@ class MinecraftRunTickKeyboardMixinContractTest {
         assertEquals("appcompat.refmap.json", root.get("refmap").getAsString());
 
         final JsonArray mixins = root.getAsJsonArray("mixins");
-        assertEquals(3, mixins.size());
+        assertEquals(7, mixins.size());
+        final List<String> mixinNames = new ArrayList<>();
+        for (int i = 0; i < mixins.size(); i++) {
+            mixinNames.add(mixins.get(i).getAsString());
+        }
+        assertTrue(mixinNames.contains("mc.MixinCraftingHelper"));
+        assertTrue(mixinNames.contains("mc.MixinGameRegistry"));
+        assertTrue(mixinNames.contains("mc.MixinEncodedPatternItem"));
+        assertTrue(mixinNames.contains("enderioae.MixinAbstractConduit"));
+        assertTrue(mixinNames.contains("enderioae.MixinMEConduit"));
+        assertTrue(mixinNames.contains("enderioae.MixinMEConduitGrid"));
+        assertTrue(mixinNames.contains("enderioae.MixinTileConduitBundle"));
         final JsonArray client = root.getAsJsonArray("client");
         assertEquals(1, client.size());
         assertEquals("mc.MixinMinecraftRunTickKeyboard", client.get(0).getAsString());

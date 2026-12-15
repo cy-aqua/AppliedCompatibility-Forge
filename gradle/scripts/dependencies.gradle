@@ -42,6 +42,14 @@ dependencies {
     compileOnly files("${local}/gtlite-minimal-test/stage5/full/mods/gamefixerupper-7abe7d9.dirty.jar")
     compileOnly files("$gtlite/!mixinbooter-10.7.jar")
 
+    // EnderIO 5.4.2 ME conduit bridge (compileOnly: never bundled into the produced mod jar).
+    def enderIoJar = file("${local}/gtlite-minimal-test/stage5/full/mods/enderio-1.12.2-5.4.2-all.jar")
+    assert enderIoJar.isFile() : "Missing local EnderIO 5.4.2 jar: " + enderIoJar
+    compileOnly files(enderIoJar)
+    def enderCoreJar = file("${local}/gtlite-minimal-test/stage5/full/mods/EnderCore-1.12.2-0.5.78.jar")
+    assert enderCoreJar.isFile() : "Missing local EnderCore jar: " + enderCoreJar
+    compileOnly files(enderCoreJar)
+
     compileOnly 'com.google.code.findbugs:jsr305:3.0.2'
     def localFastutil = file("${local}/.gradle/caches/modules-2/files-2.1/it.unimi.dsi/fastutil/8.5.18/a6cff377eecc19c2037bf31568a6d7106b50ba1f/fastutil-8.5.18.jar")
     if (localFastutil.isFile()) {

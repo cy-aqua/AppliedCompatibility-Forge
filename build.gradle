@@ -551,7 +551,8 @@ test {
     // the test process; they are not runtime dependencies of the produced mod.
     classpath += sourceSets.main.compileClasspath.filter {
         def name = it.name.toLowerCase(Locale.ROOT)
-        name.contains('cofh') || name.contains('enderio') || name.contains('ender-core') || name.contains('hwyla')
+        name.contains('cofh') || name.contains('enderio') || name.contains('ender-core')
+            || name.contains('endercore') || name.contains('hwyla')
             || name.startsWith('neofontrender-')
     }
     if (propertyBool('show_testing_output')) {
@@ -672,6 +673,13 @@ sourceSets {
         compileClasspath += sourceSets.main.output + sourceSets.main.compileClasspath + configurations.testCompileClasspath
         runtimeClasspath += output + sourceSets.main.output + sourceSets.main.compileClasspath + configurations.testRuntimeClasspath
     }
+    enderioRegression {
+        java.srcDir 'src/test/java'
+        java.include 'github/formlessdragon/appcompat/bridge/enderioae/EnderIOCompatibilityPolicyTest.java'
+        java.include 'github/formlessdragon/appcompat/bridge/enderioae/EnderIOAEIntegrationContractTest.java'
+        compileClasspath += sourceSets.main.output + sourceSets.main.compileClasspath + configurations.testCompileClasspath
+        runtimeClasspath += output + sourceSets.main.output + sourceSets.main.compileClasspath + configurations.testRuntimeClasspath
+    }
 }
 def verifyFluidRegressionSources = tasks.register('verifyFluidRegressionSources') {
     dependsOn(generateTagsSource)
@@ -704,6 +712,7 @@ tasks.register('fluidRegressionTest', Test) {
 tasks.named('compileFluidRegressionJava').configure { dependsOn(syncDevResourcesToClasses, syncDevClassesToResources) }
 tasks.named('compilePatternRegressionJava').configure { dependsOn(syncDevResourcesToClasses, syncDevClassesToResources) }
 tasks.named('compileKeyboardRegressionJava').configure { dependsOn(syncDevResourcesToClasses, syncDevClassesToResources) }
+tasks.named('compileEnderioRegressionJava').configure { dependsOn(syncDevResourcesToClasses, syncDevClassesToResources) }
 
 tasks.register('patternRegressionTest', Test) {
     group = 'verification'
@@ -723,6 +732,17 @@ tasks.register('keyboardRegressionTest', Test) {
     dependsOn tasks.named('keyboardRegressionClasses'), verifyNoJavaStreams
     testClassesDirs = sourceSets.keyboardRegression.output.classesDirs
     classpath = sourceSets.keyboardRegression.runtimeClasspath
+    useJUnitPlatform()
+    javaLauncher.set(javaToolchains.launcherFor { languageVersion = JavaLanguageVersion.of(25) })
+    testLogging { exceptionFormat = 'full' }
+}
+
+tasks.register('enderioRegressionTest', Test) {
+    group = 'verification'
+    description = 'Runs the isolated EnderIO ME conduit bridge policy and mixin contract tests.'
+    dependsOn tasks.named('enderioRegressionClasses'), verifyNoJavaStreams
+    testClassesDirs = sourceSets.enderioRegression.output.classesDirs
+    classpath = sourceSets.enderioRegression.runtimeClasspath
     useJUnitPlatform()
     javaLauncher.set(javaToolchains.launcherFor { languageVersion = JavaLanguageVersion.of(25) })
     testLogging { exceptionFormat = 'full' }
