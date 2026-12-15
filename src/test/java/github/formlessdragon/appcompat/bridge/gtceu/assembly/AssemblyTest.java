@@ -48,6 +48,36 @@ class AssemblyTest {
         GregTechAPI.mteManager = MTEManager.getInstance();
     }
 
+    @Test
+    void networkLabelsWithoutClientI18n() throws Exception {
+        var location = MEAssembly.class.getProtectionDomain().getCodeSource().getLocation();
+        try (var server = new java.net.URLClassLoader(new java.net.URL[]{location}, getClass().getClassLoader()) {
+            @Override
+            protected Class<?> loadClass(String name, boolean resolve) throws ClassNotFoundException {
+                if (name.equals("net.minecraft.client.resources.I18n")) throw new ClassNotFoundException(name);
+                if (!name.startsWith(AssemblyTest.class.getPackageName() + ".")) return super.loadClass(name, resolve);
+                Class<?> type = findLoadedClass(name);
+                if (type == null) type = findClass(name);
+                if (resolve) resolveClass(type);
+                return type;
+            }
+        }) {
+            assertThrows(ClassNotFoundException.class, () -> server.loadClass("net.minecraft.client.resources.I18n"));
+            var status = server.loadClass(MEAssembly.class.getName()).getDeclaredMethod("networkStatus");
+            status.setAccessible(true);
+            for (var machine : List.of(MetaTileEntityMEInputAssembly.class, MetaTileEntityMEOutputAssembly.class)) {
+                var type = server.loadClass(machine.getName());
+                var instance = type.getConstructor(ResourceLocation.class)
+                    .newInstance(new ResourceLocation("gregtech:test_label"));
+                assertEquals("gregtech.gui.me_network.offline", status.invoke(instance));
+                try (var bytes = type.getResourceAsStream(type.getSimpleName() + ".class")) {
+                    assertFalse(new String(bytes.readAllBytes(), java.nio.charset.StandardCharsets.ISO_8859_1)
+                        .contains("net/minecraft/client/resources/I18n"));
+                }
+            }
+        }
+    }
+
     private static FluidStack water(int amount, String grade) {
         FluidStack stack = new FluidStack(FluidRegistry.WATER, amount);
         stack.tag = new NBTTagCompound();

@@ -13,7 +13,6 @@ import gregtech.api.metatileentity.MetaTileEntity;
 import gregtech.api.metatileentity.interfaces.IGregTechTileEntity;
 import gregtech.api.metatileentity.multiblock.*;
 import gregtech.common.metatileentities.multi.multiblockpart.appeng.slot.*;
-import net.minecraft.client.resources.I18n;
 import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.NBTTagCompound;
@@ -187,9 +186,7 @@ public final class MetaTileEntityMEInputAssembly extends MEAssembly
         return ModularUI.builder(GuiTextures.BACKGROUND, AssemblyLayout.INPUT_WIDTH, AssemblyLayout.INPUT_HEIGHT)
             .widget(new AssemblyPanel(this))
             .label(8, 5, getMetaFullName(), AssemblyPanel.INK)
-            .dynamicLabel(8, 15, () -> I18n.format(isOnline()
-                ? "gregtech.gui.me_network.online"
-                : "gregtech.gui.me_network.offline"), AssemblyPanel.INK)
+            .dynamicLabel(8, 15, this::networkStatus, AssemblyPanel.INK)
             .label(AssemblyLayout.INPUT_PLAYER_X, 114, "container.inventory", AssemblyPanel.INK)
             .widget(new ImageWidget(170, 29, 17, 17, GuiTextures.GREGTECH_LOGO).setIgnoreColor(true))
             .widget(new PowerButton(169, 47, 18, 18, this).setTooltipText("ac.me.toggle"))

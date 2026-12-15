@@ -69,6 +69,7 @@ class ImeRegressionTest {
 
     @AfterEach
     void resetGateOverrides() {
+        ImeThreadBridge.clearCallbacks();
         IngameImeMixinGate.setModLoadedSupplierForTesting(null);
         IngameImeMixinGate.setClientSideSupplierForTesting(null);
     }
@@ -670,6 +671,32 @@ class ImeRegressionTest {
         callback.invokeExact(candidates, 0);
         candidates[0] = "reused";
         return (long) nested.invokeExact(value + offset);
+    }
+
+    @Test
+    void invalidCandidateDoesNotInterruptDrain() throws Throwable {
+        final List<String> received = new ArrayList<>();
+        final MethodHandle callback = candidateCallback(received);
+        callback.invokeExact(new String[0], 0);
+        callback.invokeExact(new String[]{"next"}, 0);
+        ImeThreadBridge.drainCallbacks();
+        assertEquals(List.of("next"), received);
+    }
+
+    @Test
+    void disconnectDropsOldCandidatesAndAcceptsNewOnes() throws Throwable {
+        final List<String> received = new ArrayList<>();
+        final MethodHandle callback = candidateCallback(received);
+        callback.invokeExact(new String[]{"old"}, 0);
+        github.formlessdragon.appcompat.client.ImeCallbackCleanup.onDisconnect(null);
+        callback.invokeExact(new String[]{"new"}, 0);
+        ImeThreadBridge.drainCallbacks();
+        assertEquals(List.of("new"), received);
+    }
+
+    private static MethodHandle candidateCallback(List<String> received) throws ReflectiveOperationException {
+        return ImeThreadBridge.link(MethodHandles.lookup().findStatic(ImeRegressionTest.class, "receive",
+            MethodType.methodType(void.class, List.class, String[].class, int.class)).bindTo(received), null);
     }
 
     private static void receive(final List<String> received, final String[] candidates, final int index) {

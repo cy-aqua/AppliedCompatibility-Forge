@@ -66,7 +66,14 @@ public final class ImeThreadBridge {
     public static void drainCallbacks() {
         Runnable task;
         while ((task = CALLBACKS.poll()) != null) {
-            task.run();
+            try {
+                task.run();
+            } catch (VirtualMachineError | ThreadDeath fatal) {
+                throw fatal;
+            } catch (Throwable failure) {
+                org.apache.logging.log4j.LogManager.getLogger(ImeThreadBridge.class)
+                    .warn("IngameIME callback failed", failure);
+            }
         }
     }
 

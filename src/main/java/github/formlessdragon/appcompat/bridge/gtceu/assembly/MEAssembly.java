@@ -20,6 +20,7 @@ import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.network.PacketBuffer;
 import net.minecraft.util.EnumFacing;
 import net.minecraft.util.ResourceLocation;
+import net.minecraft.util.text.TextComponentTranslation;
 import net.minecraftforge.common.capabilities.Capability;
 import net.minecraftforge.fml.relauncher.Side;
 import net.minecraftforge.fml.relauncher.SideOnly;
@@ -33,6 +34,12 @@ abstract class MEAssembly extends MetaTileEntityAEHostablePart<IAEItemStack>
     MEAssembly(ResourceLocation id, boolean output) {
         super(id, 4, output, IItemStorageChannel.class);
         this.output = output;
+    }
+
+    final String networkStatus() {
+        return new TextComponentTranslation(isOnline()
+            ? "gregtech.gui.me_network.online"
+            : "gregtech.gui.me_network.offline").getUnformattedText();
     }
 
     @Override
