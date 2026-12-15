@@ -66,6 +66,14 @@ class InputBatchOpsTest {
 
     @Test
     void addAndSubtractAreBounded() {
+        assertEquals(10, InputBatchOps.add(1, 10));
+        assertEquals(100, InputBatchOps.add(1, 100));
+        assertEquals(1000, InputBatchOps.add(1, 1000));
+        assertEquals(2, InputBatchOps.add(1, 1));
+        assertEquals(20, InputBatchOps.add(10, 10));
+        assertEquals(2000, InputBatchOps.add(1000, 1000));
+        assertEquals(1000, InputBatchOps.subtract(1010, 10));
+        assertEquals(1, InputBatchOps.subtract(10, 10));
         assertEquals(11, InputBatchOps.add(10, 1));
         assertEquals(Integer.MAX_VALUE, InputBatchOps.add(Integer.MAX_VALUE, 1));
         assertEquals(Integer.MAX_VALUE, InputBatchOps.add(2147483000L, 1000));
@@ -75,7 +83,7 @@ class InputBatchOpsTest {
 
         long[] fluids = {1, 0, 999, Integer.MAX_VALUE};
         InputBatchOps.apply(fluids, true, InputBatchOps.Operation.ADD, 100, false);
-        assertArrayEquals(new long[]{101, 0, 1099, Integer.MAX_VALUE}, fluids);
+        assertArrayEquals(new long[]{100, 0, 1099, Integer.MAX_VALUE}, fluids);
         InputBatchOps.apply(fluids, true, InputBatchOps.Operation.ADD, 1000, true);
         assertArrayEquals(new long[]{1, 0, 99, (long)Integer.MAX_VALUE - 1000}, fluids);
     }

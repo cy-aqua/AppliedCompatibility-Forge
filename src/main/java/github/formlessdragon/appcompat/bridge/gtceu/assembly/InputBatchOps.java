@@ -56,6 +56,7 @@ final class InputBatchOps {
     }
 
     static long add(long old, int delta) {
+        if (old == MIN && delta > 1) return delta;
         long result = old + (long)delta;
         if (result > MAX) return MAX;
         return Math.max(MIN, result);

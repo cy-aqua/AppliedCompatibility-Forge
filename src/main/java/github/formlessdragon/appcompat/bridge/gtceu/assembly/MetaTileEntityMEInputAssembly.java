@@ -17,6 +17,7 @@ import net.minecraft.client.resources.I18n;
 import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.NBTTagCompound;
+import net.minecraft.network.PacketBuffer;
 import net.minecraft.util.ResourceLocation;
 import net.minecraft.util.text.TextComponentTranslation;
 import net.minecraftforge.fluids.FluidStack;
@@ -32,6 +33,48 @@ public final class MetaTileEntityMEInputAssembly extends MEAssembly
     private GhostCircuitItemStackHandler circuit;
     private NotifiableItemStackHandler extra;
     final InputBuffer buffer;
+    private static final String INTERVAL_KEY = "SyncIntervalTicks";
+    private static final int INTERVAL_DATA = 0x4143;
+    static final int DEFAULT_INTERVAL = 40;
+    private int syncIntervalTicks = DEFAULT_INTERVAL;
+
+    static int clampInterval(int ticks) {
+        return Math.max(5, Math.min(200, ticks));
+    }
+
+    int intervalTicks() {
+        return syncIntervalTicks;
+    }
+
+    @Override protected boolean shouldSyncME() {
+        // GT's private meUpdateTick advances even while disabled or offline.
+        return getOffsetTimer() % syncIntervalTicks == 0;
+    }
+
+    void setInterval(int ticks) {
+        int next = clampInterval(ticks);
+        if (next == syncIntervalTicks) return;
+        syncIntervalTicks = next;
+        if (!getWorld().isRemote) {
+            markDirty();
+            writeCustomData(INTERVAL_DATA, buf -> buf.writeInt(next));
+        }
+    }
+
+    @Override public void writeInitialSyncData(PacketBuffer buf) {
+        super.writeInitialSyncData(buf);
+        buf.writeInt(syncIntervalTicks);
+    }
+
+    @Override public void receiveInitialSyncData(PacketBuffer buf) {
+        super.receiveInitialSyncData(buf);
+        syncIntervalTicks = clampInterval(buf.readInt());
+    }
+
+    @Override public void receiveCustomData(int id, PacketBuffer buf) {
+        if (id == INTERVAL_DATA) syncIntervalTicks = clampInterval(buf.readInt());
+        else super.receiveCustomData(id, buf);
+    }
 
     public MetaTileEntityMEInputAssembly(ResourceLocation id) {
         super(id, false);
@@ -95,18 +138,22 @@ public final class MetaTileEntityMEInputAssembly extends MEAssembly
     }
 
     @Override void save(NBTTagCompound tag) {
+        tag.setInteger(INTERVAL_KEY, syncIntervalTicks);
         tag.setTag("Inputs", buffer.write(false, circuit.getCircuitValue()));
         tag.setTag("Extra", extra.serializeNBT());
     }
 
     @Override void restore(NBTTagCompound tag) {
+        syncIntervalTicks = tag.hasKey(INTERVAL_KEY, 3) ? clampInterval(tag.getInteger(INTERVAL_KEY)) : DEFAULT_INTERVAL;
         circuit.setCircuitValue(buffer.read(tag.getCompoundTag("Inputs"), false, -1));
         if (tag.hasKey("Extra", 10)) extra.deserializeNBT(tag.getCompoundTag("Extra"));
     }
 
     @Override public void onDataStickLeftClick(EntityPlayer player, ItemStack stick) {
         if (player.world.isRemote || !player.canPlayerEdit(getPos(), getFrontFacing(), stick)) return;
-        stick.setTagCompound(buffer.write(true, circuit.getCircuitValue()));
+        NBTTagCompound settings = buffer.write(true, circuit.getCircuitValue());
+        settings.setInteger(INTERVAL_KEY, syncIntervalTicks);
+        stick.setTagCompound(settings);
         stick.setTranslatableName(getMetaFullName());
         player.sendStatusMessage(new TextComponentTranslation("gregtech.machine.me.import_copy_settings"), true);
     }
@@ -116,6 +163,7 @@ public final class MetaTileEntityMEInputAssembly extends MEAssembly
         if (tag == null || !(tag.hasKey("MEInputBus", 10) || tag.hasKey("MEInputHatch", 10))
                 || !player.canPlayerEdit(getPos(), getFrontFacing(), stick)) return false;
         if (!player.world.isRemote) {
+            if (tag.hasKey(INTERVAL_KEY, 3)) setInterval(tag.getInteger(INTERVAL_KEY));
             setGhostCircuitConfig(buffer.read(tag, true, circuit.getCircuitValue()));
             markDirty();
             player.sendStatusMessage(new TextComponentTranslation("gregtech.machine.me.import_paste_settings"), true);
@@ -150,6 +198,7 @@ public final class MetaTileEntityMEInputAssembly extends MEAssembly
             .widget(circuitSlot())
             .widget(new InputWidgets(this))
             .widget(new InputButtons(this))
+            .widget(new RefreshField(this, player))
             .bindPlayerInventory(player.inventory, GuiTextures.SLOT,
                 AssemblyLayout.INPUT_PLAYER_X, AssemblyLayout.INPUT_PLAYER_Y)
             .build(getHolder(), player);
