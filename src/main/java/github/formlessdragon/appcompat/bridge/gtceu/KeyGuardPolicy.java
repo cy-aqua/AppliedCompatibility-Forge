@@ -26,4 +26,23 @@ public final class KeyGuardPolicy {
     public static boolean shouldCallOnTick(boolean repeated, boolean repeatEventsEnabled, boolean alwaysRepeatKeys) {
         return shouldCallOnTick(repeated);
     }
+
+    /**
+     * Whether Minecraft's own {@code runTickKeyboard} must still call {@code KeyBinding.onTick} for
+     * a press that lwjgl3ify's {@code McKeybindHandler.onKeyEvent} may already have handled.
+     * <p>
+     * lwjgl3ify skips its key event handling while a screen is open or when the raw event key code is
+     * not positive, so vanilla must keep ticking in those cases: allow-user-input screens still rely
+     * on the vanilla loop, and virtual character presses queued by {@code Keyboard.addCharEvent} carry
+     * raw key zero (vanilla converts them to {@code character + 256}). Only when no screen is open and
+     * the raw event key is positive was the press already ticked by lwjgl3ify; vanilla must then skip
+     * its own tick so {@code pressTime} is not incremented twice.
+     *
+     * @param hasCurrentScreen whether {@code Minecraft.currentScreen} is non-null
+     * @param eventKey the raw event key returned by {@code org.lwjgl.input.Keyboard.getEventKey()}
+     * @return whether Minecraft's keyboard loop must still call {@code KeyBinding.onTick}
+     */
+    public static boolean shouldForwardRunTickOnTick(boolean hasCurrentScreen, int eventKey) {
+        return hasCurrentScreen || eventKey <= 0;
+    }
 }

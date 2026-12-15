@@ -39,4 +39,31 @@ class KeyGuardPolicyTest {
         Assertions.assertTrue(KeyGuardPolicy.shouldCallOnTick(false, false, true));
         Assertions.assertTrue(KeyGuardPolicy.shouldCallOnTick(false, true, true));
     }
+
+    @Test
+    void runTickKeyboardForwardsWhenScreenIsOpen() {
+        // lwjgl3ify's listener returns early while a screen is open; allowUserInput screens still
+        // depend on Minecraft's own keyboard loop, even for a normal positive key code.
+        Assertions.assertTrue(KeyGuardPolicy.shouldForwardRunTickOnTick(true, 1));
+        Assertions.assertTrue(KeyGuardPolicy.shouldForwardRunTickOnTick(true, 67));
+        Assertions.assertTrue(KeyGuardPolicy.shouldForwardRunTickOnTick(true, 0));
+        Assertions.assertTrue(KeyGuardPolicy.shouldForwardRunTickOnTick(true, -1));
+    }
+
+    @Test
+    void runTickKeyboardForwardsNonPositiveEventKey() {
+        // Keyboard.addCharEvent queues a virtual press with raw event key zero (vanilla turns it
+        // into character + 256); lwjgl3ify skips non-positive key codes, so vanilla must tick it.
+        Assertions.assertTrue(KeyGuardPolicy.shouldForwardRunTickOnTick(false, 0));
+        Assertions.assertTrue(KeyGuardPolicy.shouldForwardRunTickOnTick(false, -1));
+        Assertions.assertTrue(KeyGuardPolicy.shouldForwardRunTickOnTick(false, Integer.MIN_VALUE));
+    }
+
+    @Test
+    void runTickKeyboardSkipsDuplicateOnTickWhenLwjgl3ifyHandledPress() {
+        // No screen open and a real positive key code: lwjgl3ify's listener already called onTick.
+        Assertions.assertFalse(KeyGuardPolicy.shouldForwardRunTickOnTick(false, 1));
+        Assertions.assertFalse(KeyGuardPolicy.shouldForwardRunTickOnTick(false, 67));
+        Assertions.assertFalse(KeyGuardPolicy.shouldForwardRunTickOnTick(false, Integer.MAX_VALUE));
+    }
 }

@@ -12,8 +12,12 @@ import org.objectweb.asm.Type;
 import org.objectweb.asm.tree.AbstractInsnNode;
 import org.objectweb.asm.tree.AnnotationNode;
 import org.objectweb.asm.tree.ClassNode;
+import org.objectweb.asm.tree.FieldInsnNode;
+import org.objectweb.asm.tree.IntInsnNode;
+import org.objectweb.asm.tree.JumpInsnNode;
 import org.objectweb.asm.tree.MethodInsnNode;
 import org.objectweb.asm.tree.MethodNode;
+import org.objectweb.asm.tree.VarInsnNode;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -71,7 +75,7 @@ class MinecraftRunTickKeyboardMixinContractTest {
     }
 
     @Test
-    void compiledMixinRedirectsOnTickInsideRunTickKeyboardWithEmptyBody() throws Exception {
+    void compiledMixinRedirectsOnTickInsideRunTickKeyboardConditionally() throws Exception {
         final ClassNode node = readClassResource(MIXIN_INTERNAL);
         assertEquals(MIXIN_INTERNAL, node.name);
 
@@ -110,15 +114,48 @@ class MinecraftRunTickKeyboardMixinContractTest {
         assertEquals(1, redirectCount, "Exactly one redirect may be added");
         assertNotNull(handler, "The redirect handler must exist");
         assertEquals("(I)V", handler.desc, "Static onTick(I) redirect handler takes only the key argument");
-        int realInstructions = 0;
+
+        boolean readsCurrentScreen = false;
+        boolean readsRawEventKey = false;
+        boolean callsPolicy = false;
+        boolean callsOnTick = false;
+        boolean branchesAfterPolicy = false;
+        boolean sawPolicy = false;
         for (final AbstractInsnNode instruction : handler.instructions.toArray()) {
-            if (instruction.getOpcode() < 0) {
-                continue;
+            if (instruction instanceof FieldInsnNode field
+                && field.getOpcode() == Opcodes.GETFIELD
+                && "net/minecraft/client/Minecraft".equals(field.owner)
+                && "currentScreen".equals(field.name)
+                && "Lnet/minecraft/client/gui/GuiScreen;".equals(field.desc)) {
+                readsCurrentScreen = true;
             }
-            assertEquals(Opcodes.RETURN, instruction.getOpcode(), "Redirect handler must be empty");
-            realInstructions++;
+            if (instruction instanceof MethodInsnNode call) {
+                if ("org/lwjgl/input/Keyboard".equals(call.owner)
+                    && "getEventKey".equals(call.name)
+                    && "()I".equals(call.desc)) {
+                    readsRawEventKey = true;
+                }
+                if ("github/formlessdragon/appcompat/bridge/gtceu/KeyGuardPolicy".equals(call.owner)
+                    && "shouldForwardRunTickOnTick".equals(call.name)
+                    && "(ZI)Z".equals(call.desc)) {
+                    callsPolicy = true;
+                    sawPolicy = true;
+                }
+                if ("net/minecraft/client/settings/KeyBinding".equals(call.owner)
+                    && "onTick".equals(call.name)
+                    && "(I)V".equals(call.desc)) {
+                    callsOnTick = true;
+                }
+            }
+            if (sawPolicy && instruction instanceof JumpInsnNode) {
+                branchesAfterPolicy = true;
+            }
         }
-        assertEquals(1, realInstructions, "Redirect handler must contain only a single return");
+        assertTrue(readsCurrentScreen, "Redirect must inspect Minecraft.currentScreen");
+        assertTrue(readsRawEventKey, "Redirect must inspect raw Keyboard.getEventKey() for the char+256 case");
+        assertTrue(callsPolicy, "Redirect must delegate the skip/forward decision to KeyGuardPolicy");
+        assertTrue(callsOnTick, "Redirect must still forward KeyBinding.onTick when KeyGuardPolicy allows it");
+        assertTrue(branchesAfterPolicy, "KeyBinding.onTick must be conditional on the KeyGuardPolicy result");
     }
 
     @Test
@@ -150,6 +187,44 @@ class MinecraftRunTickKeyboardMixinContractTest {
         assertNotNull(keyboardLoop, "Minecraft.runTickKeyboard()V must exist on the compile classpath");
         assertEquals(1, countOnTickCalls(keyboardLoop), "runTickKeyboard must contain exactly one KeyBinding.onTick call");
 
+        boolean callsGetEventKey = false;
+        boolean callsGetEventCharacter = false;
+        boolean addsCharOffset = false;
+        AbstractInsnNode previous = null;
+        for (final AbstractInsnNode instruction : keyboardLoop.instructions.toArray()) {
+            if (instruction instanceof MethodInsnNode call && "org/lwjgl/input/Keyboard".equals(call.owner)) {
+                if ("getEventKey".equals(call.name) && "()I".equals(call.desc)) {
+                    callsGetEventKey = true;
+                }
+                if ("getEventCharacter".equals(call.name) && "()C".equals(call.desc)) {
+                    callsGetEventCharacter = true;
+                }
+            }
+            if (instruction.getOpcode() == Opcodes.SIPUSH
+                && instruction instanceof IntInsnNode push
+                && push.operand == 256) {
+                final AbstractInsnNode next = nextRealInstruction(keyboardLoop, instruction);
+                addsCharOffset = next != null && next.getOpcode() == Opcodes.IADD;
+            }
+            if (instruction instanceof MethodInsnNode call
+                && "net/minecraft/client/settings/KeyBinding".equals(call.owner)
+                && "onTick".equals(call.name)
+                && "(I)V".equals(call.desc)) {
+                assertTrue(
+                    previous instanceof VarInsnNode load
+                        && load.getOpcode() == Opcodes.ILOAD
+                        && load.var == 1,
+                    "onTick must receive the local event key (character + 256 for zero raw key events)"
+                );
+            }
+            if (instruction.getOpcode() >= 0) {
+                previous = instruction;
+            }
+        }
+        assertTrue(callsGetEventKey, "runTickKeyboard derives the key from Keyboard.getEventKey()");
+        assertTrue(callsGetEventCharacter, "runTickKeyboard falls back to Keyboard.getEventCharacter() when raw key is zero");
+        assertTrue(addsCharOffset, "runTickKeyboard adds 256 to the event character for zero raw key events");
+
         final MethodNode runTick = findMethod(minecraft, "runTick", "()V");
         assertNotNull(runTick, "Minecraft.runTick()V must exist on the compile classpath");
         assertEquals(
@@ -157,6 +232,62 @@ class MinecraftRunTickKeyboardMixinContractTest {
             countOnTickCalls(runTick),
             "runTick has no KeyBinding.onTick call, which is why the old lwjgl3ify redirect bound to runTick never applied"
         );
+    }
+
+    @Test
+    void lwjgl3ifyKeybindHandlerSkipsScreenAndNonPositiveKeyCodes() throws Exception {
+        final ClassNode handlerClass = readClassResource(
+            "me/eigenraven/lwjgl3ify/client/ClientProxy$McKeybindHandler"
+        );
+        final MethodNode onKeyEvent = findMethod(
+            handlerClass,
+            "onKeyEvent",
+            "(Lme/eigenraven/lwjgl3ify/api/InputEvents$KeyEvent;)V"
+        );
+        assertNotNull(onKeyEvent, "McKeybindHandler.onKeyEvent must exist on the classpath");
+
+        int screenReadIndex = -1;
+        int keyCodeReadIndex = -1;
+        int keyCodeSkipJumpIndex = -1;
+        int onTickIndex = -1;
+        int realIndex = 0;
+        AbstractInsnNode previous = null;
+        for (final AbstractInsnNode instruction : onKeyEvent.instructions.toArray()) {
+            if (instruction.getOpcode() < 0) {
+                continue;
+            }
+            if (instruction instanceof FieldInsnNode field && field.getOpcode() == Opcodes.GETFIELD) {
+                if ("net/minecraft/client/Minecraft".equals(field.owner)
+                    && ("currentScreen".equals(field.name) || "field_71462_r".equals(field.name))) {
+                    screenReadIndex = realIndex;
+                }
+                if ("me/eigenraven/lwjgl3ify/api/InputEvents$KeyEvent".equals(field.owner)
+                    && "lwjgl2KeyCode".equals(field.name)
+                    && keyCodeReadIndex < 0) {
+                    keyCodeReadIndex = realIndex;
+                }
+            }
+            if (instruction instanceof JumpInsnNode jump
+                && previous instanceof FieldInsnNode field
+                && "me/eigenraven/lwjgl3ify/api/InputEvents$KeyEvent".equals(field.owner)
+                && "lwjgl2KeyCode".equals(field.name)
+                && keyCodeSkipJumpIndex < 0) {
+                assertEquals(Opcodes.IFLE, jump.getOpcode(), "GFU skips key events whose lwjgl2KeyCode is <= 0");
+                keyCodeSkipJumpIndex = realIndex;
+            }
+            if (instruction instanceof MethodInsnNode call
+                && "net/minecraft/client/settings/KeyBinding".equals(call.owner)
+                && "func_74507_a".equals(call.name)
+                && "(I)V".equals(call.desc)) {
+                onTickIndex = realIndex;
+            }
+            previous = instruction;
+            realIndex++;
+        }
+        assertTrue(screenReadIndex >= 0, "GFU must inspect Minecraft.currentScreen");
+        assertTrue(keyCodeReadIndex > screenReadIndex, "GFU checks currentScreen before the key code");
+        assertTrue(keyCodeSkipJumpIndex > keyCodeReadIndex, "GFU skips non-positive key codes");
+        assertTrue(onTickIndex > keyCodeSkipJumpIndex, "GFU calls onTick only after the screen and key code guards");
     }
 
     @Test
@@ -189,6 +320,14 @@ class MinecraftRunTickKeyboardMixinContractTest {
             }
         }
         assertTrue(foundRepeatGuard, "MixinMcKeybindHandler must keep redirecting KeyBinding.func_74507_a(I)V");
+    }
+
+    private static AbstractInsnNode nextRealInstruction(final MethodNode method, final AbstractInsnNode from) {
+        AbstractInsnNode current = from.getNext();
+        while (current != null && current.getOpcode() < 0) {
+            current = current.getNext();
+        }
+        return current;
     }
 
     private static int countOnTickCalls(final MethodNode method) {
