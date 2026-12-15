@@ -34,15 +34,19 @@ public final class KeyGuardPolicy {
      * lwjgl3ify skips its key event handling while a screen is open or when the raw event key code is
      * not positive, so vanilla must keep ticking in those cases: allow-user-input screens still rely
      * on the vanilla loop, and virtual character presses queued by {@code Keyboard.addCharEvent} carry
-     * raw key zero (vanilla converts them to {@code character + 256}). Only when no screen is open and
-     * the raw event key is positive was the press already ticked by lwjgl3ify; vanilla must then skip
-     * its own tick so {@code pressTime} is not incremented twice.
+     * raw key zero (vanilla converts them to {@code character + 256}). Only when no screen was open at
+     * event entry and the raw event key is positive was the press already ticked by lwjgl3ify; vanilla
+     * must then skip its own tick so {@code pressTime} is not incremented twice. The screen state must
+     * be sampled at event entry rather than at the {@code onTick} call: a GUI keyboard callback can
+     * close a screen before the call, and pressing Esc opens the menu before the call; both must not
+     * change the decision that matched lwjgl3ify's listener.
      *
-     * @param hasCurrentScreen whether {@code Minecraft.currentScreen} is non-null
+     * @param entryHasScreen whether {@code Minecraft.currentScreen} was non-null when the keyboard
+     *        event entered the loop, before GUI keyboard callbacks or the Esc menu handler can change it
      * @param eventKey the raw event key returned by {@code org.lwjgl.input.Keyboard.getEventKey()}
      * @return whether Minecraft's keyboard loop must still call {@code KeyBinding.onTick}
      */
-    public static boolean shouldForwardRunTickOnTick(boolean hasCurrentScreen, int eventKey) {
-        return hasCurrentScreen || eventKey <= 0;
+    public static boolean shouldForwardRunTickOnTick(boolean entryHasScreen, int eventKey) {
+        return entryHasScreen || eventKey <= 0;
     }
 }

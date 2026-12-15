@@ -13,6 +13,7 @@ import org.objectweb.asm.tree.AbstractInsnNode;
 import org.objectweb.asm.tree.AnnotationNode;
 import org.objectweb.asm.tree.ClassNode;
 import org.objectweb.asm.tree.FieldInsnNode;
+import org.objectweb.asm.tree.FieldNode;
 import org.objectweb.asm.tree.IntInsnNode;
 import org.objectweb.asm.tree.JumpInsnNode;
 import org.objectweb.asm.tree.MethodInsnNode;
@@ -44,8 +45,11 @@ class MinecraftRunTickKeyboardMixinContractTest {
     private static final String MIXIN_INTERNAL =
         "github/formlessdragon/appcompat/mixins/mc/MixinMinecraftRunTickKeyboard";
     private static final String MIXIN_ANNOTATION = "Lorg/spongepowered/asm/mixin/Mixin;";
+    private static final String UNIQUE_ANNOTATION = "Lorg/spongepowered/asm/mixin/Unique;";
     private static final String REDIRECT_ANNOTATION = "Lorg/spongepowered/asm/mixin/injection/Redirect;";
+    private static final String INJECT_ANNOTATION = "Lorg/spongepowered/asm/mixin/injection/Inject;";
     private static final String AT_ANNOTATION = "Lorg/spongepowered/asm/mixin/injection/At;";
+    private static final String ENTRY_SCREEN_FIELD = "appcompat$entryHasScreen";
     private static final String ON_TICK_NAMED = "Lnet/minecraft/client/settings/KeyBinding;onTick(I)V";
     private static final String ON_TICK_SRG = "Lnet/minecraft/client/settings/KeyBinding;func_74507_a(I)V";
     private static final String RUN_TICK_KEYBOARD_KEY = "runTickKeyboard()V";
@@ -115,19 +119,88 @@ class MinecraftRunTickKeyboardMixinContractTest {
         assertNotNull(handler, "The redirect handler must exist");
         assertEquals("(I)V", handler.desc, "Static onTick(I) redirect handler takes only the key argument");
 
-        boolean readsCurrentScreen = false;
+        final FieldNode entryField = findField(node, ENTRY_SCREEN_FIELD, "Z");
+        assertNotNull(entryField, "Mixin must store the per-event entry screen sample in a unique field");
+        assertNotNull(
+            findAnnotation(entryField.invisibleAnnotations, entryField.visibleAnnotations, UNIQUE_ANNOTATION),
+            "Entry screen field must be mixin-unique"
+        );
+
+        MethodNode capture = null;
+        int injectCount = 0;
+        for (final MethodNode method : node.methods) {
+            final AnnotationNode inject = findAnnotation(method.visibleAnnotations, method.invisibleAnnotations, INJECT_ANNOTATION);
+            if (inject == null) {
+                continue;
+            }
+            injectCount++;
+            capture = method;
+            final Map<String, Object> injectValues = annotationValues(inject);
+            assertEquals(List.of(RUN_TICK_KEYBOARD_KEY), injectValues.get("method"));
+            assertEquals(1, ((Integer) injectValues.get("require")).intValue());
+            final List<AnnotationNode> injectAtList = annotationList(injectValues.get("at"));
+            assertEquals(1, injectAtList.size());
+            final Map<String, Object> atValues = annotationValues(injectAtList.get(0));
+            assertEquals("INVOKE", atValues.get("value"));
+            assertEquals("Lorg/lwjgl/input/Keyboard;getEventKey()I", atValues.get("target"));
+            assertEquals(0, ((Integer) atValues.get("ordinal")).intValue(), "Capture must target the first getEventKey call at loop entry");
+            assertEquals("BEFORE", enumConstantName(atValues.get("shift")), "Capture must run before the key is computed");
+            assertTrue(Boolean.FALSE.equals(atValues.get("remap")), "lwjgl Keyboard target must not be remapped");
+        }
+        assertEquals(1, injectCount, "Exactly one entry-screen capture injection may be added");
+        assertNotNull(capture, "The entry-screen capture method must exist");
+        assertEquals(
+            "(Lorg/spongepowered/asm/mixin/injection/callback/CallbackInfo;)V",
+            capture.desc,
+            "Mixin callback signature carries only CallbackInfo"
+        );
+        boolean captureGetsMinecraft = false;
+        boolean captureReadsCurrentScreen = false;
+        boolean captureStoresEntryField = false;
+        for (final AbstractInsnNode instruction : capture.instructions.toArray()) {
+            if (instruction instanceof MethodInsnNode call
+                && "net/minecraft/client/Minecraft".equals(call.owner)
+                && "getMinecraft".equals(call.name)
+                && "()Lnet/minecraft/client/Minecraft;".equals(call.desc)) {
+                captureGetsMinecraft = true;
+            }
+            if (instruction instanceof FieldInsnNode field) {
+                if (field.getOpcode() == Opcodes.GETFIELD
+                    && "net/minecraft/client/Minecraft".equals(field.owner)
+                    && "currentScreen".equals(field.name)
+                    && "Lnet/minecraft/client/gui/GuiScreen;".equals(field.desc)) {
+                    captureReadsCurrentScreen = true;
+                }
+                if (field.getOpcode() == Opcodes.PUTFIELD
+                    && MIXIN_INTERNAL.equals(field.owner)
+                    && ENTRY_SCREEN_FIELD.equals(field.name)
+                    && "Z".equals(field.desc)) {
+                    captureStoresEntryField = true;
+                }
+            }
+        }
+        assertTrue(captureGetsMinecraft, "Capture must read the current Minecraft instance");
+        assertTrue(captureReadsCurrentScreen, "Capture must sample Minecraft.currentScreen at event entry");
+        assertTrue(captureStoresEntryField, "Capture must store currentScreen != null in the entry field");
+
+        boolean readsEntryScreen = false;
+        boolean handlerReadsCurrentScreen = false;
         boolean readsRawEventKey = false;
         boolean callsPolicy = false;
         boolean callsOnTick = false;
         boolean branchesAfterPolicy = false;
         boolean sawPolicy = false;
         for (final AbstractInsnNode instruction : handler.instructions.toArray()) {
-            if (instruction instanceof FieldInsnNode field
-                && field.getOpcode() == Opcodes.GETFIELD
-                && "net/minecraft/client/Minecraft".equals(field.owner)
-                && "currentScreen".equals(field.name)
-                && "Lnet/minecraft/client/gui/GuiScreen;".equals(field.desc)) {
-                readsCurrentScreen = true;
+            if (instruction instanceof FieldInsnNode field && field.getOpcode() == Opcodes.GETFIELD) {
+                if (MIXIN_INTERNAL.equals(field.owner)
+                    && ENTRY_SCREEN_FIELD.equals(field.name)
+                    && "Z".equals(field.desc)) {
+                    readsEntryScreen = true;
+                }
+                if ("net/minecraft/client/Minecraft".equals(field.owner)
+                    && "currentScreen".equals(field.name)) {
+                    handlerReadsCurrentScreen = true;
+                }
             }
             if (instruction instanceof MethodInsnNode call) {
                 if ("org/lwjgl/input/Keyboard".equals(call.owner)
@@ -151,7 +224,11 @@ class MinecraftRunTickKeyboardMixinContractTest {
                 branchesAfterPolicy = true;
             }
         }
-        assertTrue(readsCurrentScreen, "Redirect must inspect Minecraft.currentScreen");
+        assertTrue(readsEntryScreen, "Redirect handler must use the event-entry screen sample");
+        assertFalse(
+            handlerReadsCurrentScreen,
+            "Redirect handler must not read currentScreen at offset 271 after GUI callbacks or the Esc menu changed it"
+        );
         assertTrue(readsRawEventKey, "Redirect must inspect raw Keyboard.getEventKey() for the char+256 case");
         assertTrue(callsPolicy, "Redirect must delegate the skip/forward decision to KeyGuardPolicy");
         assertTrue(callsOnTick, "Redirect must still forward KeyBinding.onTick when KeyGuardPolicy allows it");
@@ -232,6 +309,61 @@ class MinecraftRunTickKeyboardMixinContractTest {
             countOnTickCalls(runTick),
             "runTick has no KeyBinding.onTick call, which is why the old lwjgl3ify redirect bound to runTick never applied"
         );
+    }
+
+    @Test
+    void keyboardEventEntrySamplePrecedesGuiCallbackEscMenuAndOnTick() throws Exception {
+        final ClassNode minecraft = readClassResource("net/minecraft/client/Minecraft");
+        final MethodNode keyboardLoop = findMethod(minecraft, "runTickKeyboard", "()V");
+        assertNotNull(keyboardLoop);
+
+        int firstGetEventKeyIndex = -1;
+        int getEventKeyStateIndex = -1;
+        int handleKeyboardInputIndex = -1;
+        int displayInGameMenuIndex = -1;
+        int onTickIndex = -1;
+        int realIndex = 0;
+        for (final AbstractInsnNode instruction : keyboardLoop.instructions.toArray()) {
+            if (instruction.getOpcode() < 0) {
+                continue;
+            }
+            if (instruction instanceof MethodInsnNode call) {
+                if ("org/lwjgl/input/Keyboard".equals(call.owner)
+                    && "getEventKey".equals(call.name)
+                    && "()I".equals(call.desc)
+                    && firstGetEventKeyIndex < 0) {
+                    firstGetEventKeyIndex = realIndex;
+                }
+                if ("org/lwjgl/input/Keyboard".equals(call.owner)
+                    && "getEventKeyState".equals(call.name)
+                    && "()Z".equals(call.desc)
+                    && getEventKeyStateIndex < 0) {
+                    getEventKeyStateIndex = realIndex;
+                }
+                if ("net/minecraft/client/gui/GuiScreen".equals(call.owner)
+                    && "handleKeyboardInput".equals(call.name)
+                    && "()V".equals(call.desc)) {
+                    handleKeyboardInputIndex = realIndex;
+                }
+                if ("net/minecraft/client/Minecraft".equals(call.owner)
+                    && "displayInGameMenu".equals(call.name)
+                    && "()V".equals(call.desc)) {
+                    displayInGameMenuIndex = realIndex;
+                }
+                if ("net/minecraft/client/settings/KeyBinding".equals(call.owner)
+                    && "onTick".equals(call.name)
+                    && "(I)V".equals(call.desc)) {
+                    onTickIndex = realIndex;
+                }
+            }
+            realIndex++;
+        }
+        assertTrue(firstGetEventKeyIndex >= 0, "Keyboard.getEventKey must be called in runTickKeyboard");
+        assertTrue(handleKeyboardInputIndex > firstGetEventKeyIndex, "Entry sample (first getEventKey ordinal 0) must precede GuiScreen.handleKeyboardInput");
+        assertTrue(getEventKeyStateIndex > handleKeyboardInputIndex, "Keyboard.getEventKeyState branch runs after the GUI callback at offset 144");
+        assertTrue(displayInGameMenuIndex > getEventKeyStateIndex, "Esc menu opens at offset 190 after the GUI callback");
+        assertTrue(onTickIndex > displayInGameMenuIndex, "KeyBinding.onTick at offset 271 runs after the Esc menu branch");
+        assertTrue(onTickIndex > handleKeyboardInputIndex, "KeyBinding.onTick at offset 271 runs after the GUI callback");
     }
 
     @Test
@@ -355,6 +487,22 @@ class MinecraftRunTickKeyboardMixinContractTest {
             }
         }
         return null;
+    }
+
+    private static FieldNode findField(final ClassNode node, final String name, final String desc) {
+        for (final FieldNode field : node.fields) {
+            if (name.equals(field.name) && desc.equals(field.desc)) {
+                return field;
+            }
+        }
+        return null;
+    }
+
+    private static String enumConstantName(final Object value) {
+        if (value instanceof String[] pair && pair.length == 2) {
+            return pair[1];
+        }
+        return value == null ? null : String.valueOf(value);
     }
 
     private static AnnotationNode findAnnotation(

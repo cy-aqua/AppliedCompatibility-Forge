@@ -66,4 +66,22 @@ class KeyGuardPolicyTest {
         Assertions.assertFalse(KeyGuardPolicy.shouldForwardRunTickOnTick(false, 67));
         Assertions.assertFalse(KeyGuardPolicy.shouldForwardRunTickOnTick(false, Integer.MAX_VALUE));
     }
+
+    @Test
+    void runTickKeyboardForwardsWhenGuiCallbackClosedScreenAfterEntrySampling() {
+        // Entry sample saw a screen, so lwjgl3ify skipped; a GUI keyboard callback at offset 144 closes
+        // the screen before onTick at offset 271. The entry sample must keep vanilla ticking the press.
+        Assertions.assertTrue(KeyGuardPolicy.shouldForwardRunTickOnTick(true, 1));
+        Assertions.assertTrue(KeyGuardPolicy.shouldForwardRunTickOnTick(true, 67));
+        Assertions.assertTrue(KeyGuardPolicy.shouldForwardRunTickOnTick(true, 70));
+    }
+
+    @Test
+    void runTickKeyboardSkipsWhenEscOpenedMenuAfterEntrySampling() {
+        // Entry sample saw no screen, so lwjgl3ify handled the press; pressing Esc opens the menu at
+        // offset 190 before onTick at offset 271. The entry sample must still skip vanilla's duplicate.
+        Assertions.assertFalse(KeyGuardPolicy.shouldForwardRunTickOnTick(false, 1));
+        Assertions.assertFalse(KeyGuardPolicy.shouldForwardRunTickOnTick(false, 67));
+        Assertions.assertFalse(KeyGuardPolicy.shouldForwardRunTickOnTick(false, 70));
+    }
 }
