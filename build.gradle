@@ -665,6 +665,12 @@ sourceSets {
         compileClasspath += sourceSets.main.output + sourceSets.main.compileClasspath + configurations.testCompileClasspath
         runtimeClasspath += output + sourceSets.main.output + sourceSets.main.compileClasspath + configurations.testRuntimeClasspath
     }
+    keyboardRegression {
+        java.srcDir 'src/test/java'
+        java.include 'github/formlessdragon/appcompat/mixin/mc/MinecraftRunTickKeyboardMixinContractTest.java'
+        compileClasspath += sourceSets.main.output + sourceSets.main.compileClasspath + configurations.testCompileClasspath
+        runtimeClasspath += output + sourceSets.main.output + sourceSets.main.compileClasspath + configurations.testRuntimeClasspath
+    }
 }
 def verifyFluidRegressionSources = tasks.register('verifyFluidRegressionSources') {
     dependsOn(generateTagsSource)
@@ -696,6 +702,7 @@ tasks.register('fluidRegressionTest', Test) {
 
 tasks.named('compileFluidRegressionJava').configure { dependsOn(syncDevResourcesToClasses, syncDevClassesToResources) }
 tasks.named('compilePatternRegressionJava').configure { dependsOn(syncDevResourcesToClasses, syncDevClassesToResources) }
+tasks.named('compileKeyboardRegressionJava').configure { dependsOn(syncDevResourcesToClasses, syncDevClassesToResources) }
 
 tasks.register('patternRegressionTest', Test) {
     group = 'verification'
@@ -703,6 +710,18 @@ tasks.register('patternRegressionTest', Test) {
     dependsOn tasks.named('patternRegressionClasses'), verifyNoJavaStreams
     testClassesDirs = sourceSets.patternRegression.output.classesDirs
     classpath = sourceSets.patternRegression.runtimeClasspath
+    useJUnitPlatform()
+    javaLauncher.set(javaToolchains.launcherFor { languageVersion = JavaLanguageVersion.of(25) })
+    testLogging { exceptionFormat = 'full' }
+}
+
+// Isolated contract suite for the early keyboard mixin, keeping unrelated WIP tests out of its compile path.
+tasks.register('keyboardRegressionTest', Test) {
+    group = 'verification'
+    description = 'Runs the isolated runTickKeyboard KeyBinding.onTick redirect contract test.'
+    dependsOn tasks.named('keyboardRegressionClasses'), verifyNoJavaStreams
+    testClassesDirs = sourceSets.keyboardRegression.output.classesDirs
+    classpath = sourceSets.keyboardRegression.runtimeClasspath
     useJUnitPlatform()
     javaLauncher.set(javaToolchains.launcherFor { languageVersion = JavaLanguageVersion.of(25) })
     testLogging { exceptionFormat = 'full' }

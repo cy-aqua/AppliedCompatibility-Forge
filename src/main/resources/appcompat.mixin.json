@@ -4,12 +4,15 @@
   "package": "github.formlessdragon.appcompat.mixins",
   "compatibilityLevel": "JAVA_21",
   "plugin": "github.formlessdragon.appcompat.MixinConfigPlugin",
+  "refmap": "appcompat.refmap.json",
   "target": "@env(DEFAULT)",
   "mixins": [
     "mc.MixinCraftingHelper",
     "mc.MixinGameRegistry",
     "mc.MixinEncodedPatternItem"
   ],
-  "client": [],
+  "client": [
+    "mc.MixinMinecraftRunTickKeyboard"
+  ],
   "server": []
 }
