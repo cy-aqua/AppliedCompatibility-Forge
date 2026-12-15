@@ -680,6 +680,12 @@ sourceSets {
         compileClasspath += sourceSets.main.output + sourceSets.main.compileClasspath + configurations.testCompileClasspath
         runtimeClasspath += output + sourceSets.main.output + sourceSets.main.compileClasspath + configurations.testRuntimeClasspath
     }
+    renderlibRegression {
+        java.srcDir 'src/test/java'
+        java.include 'github/formlessdragon/appcompat/asm/RenderLibKeyboardTest.java'
+        compileClasspath += sourceSets.main.output + sourceSets.main.compileClasspath + configurations.testCompileClasspath
+        runtimeClasspath += output + sourceSets.main.output + sourceSets.main.compileClasspath + configurations.testRuntimeClasspath
+    }
     imeRegression {
         java.srcDir 'src/test/java'
         java.include 'github/formlessdragon/appcompat/bridge/ingameime/ImeRegressionTest.java'
@@ -719,6 +725,7 @@ tasks.named('compileFluidRegressionJava').configure { dependsOn(syncDevResources
 tasks.named('compilePatternRegressionJava').configure { dependsOn(syncDevResourcesToClasses, syncDevClassesToResources) }
 tasks.named('compileKeyboardRegressionJava').configure { dependsOn(syncDevResourcesToClasses, syncDevClassesToResources) }
 tasks.named('compileEnderioRegressionJava').configure { dependsOn(syncDevResourcesToClasses, syncDevClassesToResources) }
+tasks.named('compileRenderlibRegressionJava').configure { dependsOn(syncDevResourcesToClasses, syncDevClassesToResources) }
 tasks.named('compileImeRegressionJava').configure { dependsOn(syncDevResourcesToClasses, syncDevClassesToResources) }
 
 tasks.register('patternRegressionTest', Test) {
@@ -750,6 +757,17 @@ tasks.register('enderioRegressionTest', Test) {
     dependsOn tasks.named('enderioRegressionClasses'), verifyNoJavaStreams
     testClassesDirs = sourceSets.enderioRegression.output.classesDirs
     classpath = sourceSets.enderioRegression.runtimeClasspath
+    useJUnitPlatform()
+    javaLauncher.set(javaToolchains.launcherFor { languageVersion = JavaLanguageVersion.of(25) })
+    testLogging { exceptionFormat = 'full' }
+}
+
+tasks.register('renderlibRegressionTest', Test) {
+    group = 'verification'
+    description = 'Runs the isolated RenderLib keyboard hook logic, gating and bytecode contract tests.'
+    dependsOn tasks.named('renderlibRegressionClasses'), verifyNoJavaStreams
+    testClassesDirs = sourceSets.renderlibRegression.output.classesDirs
+    classpath = sourceSets.renderlibRegression.runtimeClasspath
     useJUnitPlatform()
     javaLauncher.set(javaToolchains.launcherFor { languageVersion = JavaLanguageVersion.of(25) })
     testLogging { exceptionFormat = 'full' }
@@ -819,6 +837,7 @@ tasks.register('verifyProductionBootstrap') {
                         def entryName = entries.nextElement().name
                         assert !entryName.startsWith('com/dhj/ingameime/') :
                             'Production jar must not bundle IngameIME classes: ' + entryName
+                        assert !entryName.startsWith('org/lwjglx/') && !entryName.startsWith('meldexun/renderlib/')
                         assert !entryName.startsWith('org/lwjgl/sdl/') :
                             'Production jar must not bundle lwjgl-sdl classes: ' + entryName
                     }

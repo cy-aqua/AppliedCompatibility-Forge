@@ -1,7 +1,10 @@
 package github.formlessdragon.appcompat;
 
+import github.formlessdragon.appcompat.asm.RenderLibKeyboardCompat;
 import github.formlessdragon.appcompat.asm.YmAdditionsBootstrapCompat;
+import net.minecraftforge.fml.relauncher.FMLLaunchHandler;
 import net.minecraftforge.fml.relauncher.IFMLLoadingPlugin;
+import net.minecraftforge.fml.relauncher.Side;
 import org.jetbrains.annotations.Nullable;
 import zone.rong.mixinbooter.IEarlyMixinLoader;
 
@@ -45,6 +48,7 @@ public class AppCompatLoadingPlugin implements IFMLLoadingPlugin, IEarlyMixinLoa
 
     @Override
     public void injectData(Map<String, Object> map) {
+        RenderLibKeyboardCompat.install(FMLLaunchHandler.side() == Side.CLIENT, getClass().getClassLoader());
         final Object locObj = map != null ? map.get("mcLocation") : null;
         final File mcLocation = locObj instanceof File f ? f : null;
         YmAdditionsBootstrapCompat.unignoreYmAdditionsModFiles(mcLocation);
