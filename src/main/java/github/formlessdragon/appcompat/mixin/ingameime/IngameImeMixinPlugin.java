@@ -28,6 +28,9 @@ public class IngameImeMixinPlugin implements IMixinConfigPlugin {
         "github/formlessdragon/appcompat/bridge/ingameime/ImeThreadBridge", "bootstrap",
         "(Ljava/lang/invoke/MethodHandles$Lookup;Ljava/lang/String;Ljava/lang/invoke/MethodType;)"
             + "Ljava/lang/invoke/CallSite;", false);
+    private static final Handle KEY_BOOTSTRAP = new Handle(Opcodes.H_INVOKESTATIC,
+        "github/formlessdragon/appcompat/bridge/ingameime/ImeTextBridge", "bootstrap",
+        BOOTSTRAP.getDesc(), false);
 
     @Override
     public void onLoad(final String mixinPackage) {
@@ -60,6 +63,10 @@ public class IngameImeMixinPlugin implements IMixinConfigPlugin {
     @Override
     public void postApply(final String targetClassName, final ClassNode targetClass,
                           final String mixinClassName, final IMixinInfo mixinInfo) {
+        if ("com.dhj.ingameime.control.AbstractControl".equals(targetClassName)) {
+            wrapScreenInput(targetClass);
+            return;
+        }
         final boolean rust = "com.dhj.ingameime.rust.RustImeLibrary".equals(targetClassName);
         if (!rust && !"com.dhj.ingameime.Internal".equals(targetClassName)) {
             return;
@@ -72,6 +79,22 @@ public class IngameImeMixinPlugin implements IMixinConfigPlugin {
                 }
                 if (rust ? call.name.startsWith("rust_ime_library_") : isUiCallback(call.name)) {
                     method.instructions.set(call, new InvokeDynamicInsnNode(call.name, call.desc, BOOTSTRAP));
+                }
+            }
+        }
+    }
+
+    private static void wrapScreenInput(final ClassNode target) {
+        for (final MethodNode method : target.methods) {
+            if (!"writeCurrentScreenText".equals(method.name) || !"(Ljava/lang/String;)V".equals(method.desc)) {
+                continue;
+            }
+            for (final AbstractInsnNode insn : method.instructions.toArray()) {
+                if (insn instanceof MethodInsnNode call && call.getOpcode() == Opcodes.INVOKEINTERFACE
+                    && "com.dhj.ingameime.mixins.vanilla.AccessorGuiScreen".equals(call.owner.replace('/', '.'))
+                    && "callKeyTyped".equals(call.name) && "(CI)V".equals(call.desc)) {
+                    method.instructions.set(call, new InvokeDynamicInsnNode(call.name,
+                        "(L" + call.owner + ";CI)V", KEY_BOOTSTRAP));
                 }
             }
         }

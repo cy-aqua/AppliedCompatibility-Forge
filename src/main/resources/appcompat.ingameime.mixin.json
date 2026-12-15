@@ -7,7 +7,8 @@
   "mixins": [],
   "client": [
     "MixinIngameImeInternal",
-    "MixinRustImeLibrary"
+    "MixinRustImeLibrary",
+    "MixinAbstractControl"
   ],
   "server": [],
   "setSourceFile": true

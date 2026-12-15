@@ -46,6 +46,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -219,6 +220,8 @@ class ImeRegressionTest {
             MIXIN_INTERNAL,
             BRIDGE_INTERNAL,
             BRIDGE_INTERNAL.replace("IngameImeHwndBridge", "ImeThreadBridge"),
+            BRIDGE_INTERNAL.replace("IngameImeHwndBridge", "ImeTextBridge"),
+            MIXIN_INTERNAL.replace("MixinIngameImeInternal", "MixinAbstractControl"),
             MIXIN_INTERNAL.replace("MixinIngameImeInternal", "MixinRustImeLibrary")
         };
         for (final String internalName : safeClasses) {
@@ -307,9 +310,10 @@ class ImeRegressionTest {
         assertEquals(0, root.getAsJsonArray("mixins").size());
         assertEquals(0, root.getAsJsonArray("server").size());
         final JsonArray client = root.getAsJsonArray("client");
-        assertEquals(2, client.size());
+        assertEquals(3, client.size());
         assertEquals("MixinIngameImeInternal", client.get(0).getAsString());
         assertEquals("MixinRustImeLibrary", client.get(1).getAsString());
+        assertEquals("MixinAbstractControl", client.get(2).getAsString());
     }
 
     @Test
@@ -504,6 +508,72 @@ class ImeRegressionTest {
         assertEquals(1, countCalls(tick, internal.name, "pollLinuxEvents", "()V"));
         verifyCallbackHook(internal, "drainCallbacks", "pollLinuxEvents", "HEAD");
         verifyCallbackHook(internal, "clearCallbacks", "destroyInputCtx", "RETURN");
+    }
+
+    @Test
+    void wrapsAllThreeSyntheticKeyCallsInTheRealImeJar() throws Exception {
+        final Path ime = Paths.get("../gtlite-minimal-test/stage5/full/mods/ingameime-1.0.2.jar");
+        final ClassNode control = readJarClass(ime, "com/dhj/ingameime/control/AbstractControl.class");
+        new IngameImeMixinPlugin().postApply(control.name.replace('/', '.'), control, "", null);
+        int count = 0;
+        for (final MethodNode method : control.methods) {
+            for (final AbstractInsnNode insn : method.instructions.toArray()) {
+                if (insn instanceof InvokeDynamicInsnNode indy
+                    && indy.bsm.getOwner().equals(ImeTextBridge.class.getName().replace('.', '/'))) {
+                    assertEquals("writeCurrentScreenText", method.name);
+                    assertEquals("callKeyTyped", indy.name);
+                    assertEquals("(Lcom/dhj/ingameime/mixins/vanilla/AccessorGuiScreen;CI)V", indy.desc);
+                    count++;
+                }
+            }
+        }
+        assertEquals(3, count);
+    }
+
+    public interface TestScreen {
+        void callKeyTyped(char character, int key) throws IOException;
+    }
+
+    private static MethodHandle screenCall(final Class<?> caller) throws ReflectiveOperationException {
+        return ImeTextBridge.bootstrap(MethodHandles.publicLookup().in(caller), "callKeyTyped",
+            MethodType.methodType(void.class, TestScreen.class, char.class, int.class)).dynamicInvoker();
+    }
+
+    @Test
+    void realTextBufferIsScopedToOneCharacterEvenWhenScreenThrows() throws Throwable {
+        final URL game = Paths.get("../gtlite-minimal-test/stage5/full/mods/gamefixerupper-7abe7d9.dirty.jar")
+            .toUri().toURL();
+        try (URLClassLoader loader = new URLClassLoader(new URL[] {game}, ClassLoader.getPlatformClassLoader())) {
+            final Class<?> handler = loader.loadClass("me.eigenraven.lwjgl3ify.client.TextFieldHandler");
+            final StringBuilder buffer = (StringBuilder) handler.getField("textBuffer").get(null);
+            buffer.append("pending");
+            final MethodHandle call = screenCall(handler);
+            final StringBuilder written = new StringBuilder();
+            final TestScreen screen = (character, key) -> {
+                assertEquals(0, key);
+                assertEquals(String.valueOf(character), buffer.toString());
+                written.append(buffer);
+                buffer.setLength(0);
+                if (character == 'x') {
+                    throw new IOException("screen");
+                }
+            };
+            call.invokeExact(screen, '中', 0);
+            assertEquals("pending", buffer.toString());
+            call.invokeExact(screen, '文', 0);
+            assertEquals("中文", written.toString());
+            assertEquals("pending", buffer.toString());
+            assertThrows(IOException.class, () -> { call.invokeExact(screen, 'x', 0); });
+            assertEquals("pending", buffer.toString());
+        }
+    }
+
+    @Test
+    void absentTextHandlerInvokesScreenNormally() throws Throwable {
+        final StringBuilder received = new StringBuilder();
+        final TestScreen screen = (character, key) -> received.append(character).append(key);
+        screenCall(Long.class).invokeExact(screen, '字', 0);
+        assertEquals("字0", received.toString());
     }
 
     private static void verifyCallbackHook(final ClassNode internal, final String hook, final String target,
