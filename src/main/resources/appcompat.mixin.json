@@ -9,11 +9,7 @@
   "mixins": [
     "mc.MixinCraftingHelper",
     "mc.MixinGameRegistry",
-    "mc.MixinEncodedPatternItem",
-    "enderioae.MixinAbstractConduit",
-    "enderioae.MixinMEConduit",
-    "enderioae.MixinMEConduitGrid",
-    "enderioae.MixinTileConduitBundle"
+    "mc.MixinEncodedPatternItem"
   ],
   "client": [
     "mc.MixinMinecraftRunTickKeyboard"

@@ -124,6 +124,11 @@ public abstract class MixinMEConduit {
         final appeng.api.networking.IGridNode legacyNode = ((MEConduit) (Object) this).getGridNode();
         if (legacyNode instanceof EnderIOLegacyGridNode enderIONode) {
             enderIONode.saveToNBT(appcompat$nodeNbtKey, nbtRoot);
+        } else if (this.appcompat$pendingNodeNbt != null
+            && this.appcompat$pendingNodeNbt.hasKey(appcompat$nodeNbtKey, 10)) {
+            // Node was not created by the first tick yet: write back the NBT loaded during readFromNBT.
+            nbtRoot.setTag(appcompat$nodeNbtKey,
+                this.appcompat$pendingNodeNbt.getCompoundTag(appcompat$nodeNbtKey).copy());
         }
     }
 }

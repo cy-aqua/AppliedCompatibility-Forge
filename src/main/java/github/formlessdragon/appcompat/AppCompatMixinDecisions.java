@@ -1,6 +1,6 @@
 package github.formlessdragon.appcompat;
 
-import github.formlessdragon.appcompat.bridge.enderioae.EnderIOCompatibilityPolicy;
+import github.formlessdragon.appcompat.bridge.enderioae.EnderIOAEMixinGate;
 
 public final class AppCompatMixinDecisions {
 
@@ -66,8 +66,7 @@ public final class AppCompatMixinDecisions {
                 && (enablePackagedAuto || mixinName.equals("packagedauto.MixinTileBase")
                 && enablePackagingProvider && packagingproviderLoaded);
             case "packagingprovider" -> enablePackagingProvider && packagingproviderLoaded && packagedautoLoaded;
-            case "enderioae" -> EnderIOCompatibilityPolicy.shouldApplyEnderIOAEMixin(
-                enableEnderIOAppliedEnergistics, isModLoaded("enderioconduitsappliedenergistics"));
+            case "enderioae" -> EnderIOAEMixinGate.shouldApply(enableEnderIOAppliedEnergistics);
             case "pneumaticcraft" -> enablePneumaticCraft && pneumaticcraftLoaded;
             case "buildinggadgets" -> enableBuildingGadgets && buildingGadgetsLoaded;
             case "aquaacrobatics" -> enableAquaAcrobatics && aquaAcrobaticsLoaded;

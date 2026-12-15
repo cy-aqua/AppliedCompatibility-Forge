@@ -38,6 +38,7 @@ public final class EnderIOLegacyGridNode implements IGridNode {
     private final EnderIOLegacyGrid grid;
     private final IManagedGridNode managedNode;
     private final EnumSet<GridFlags> initialFlags;
+    private NBTTagCompound pendingNodeNbt;
     private int playerId = -1;
     private boolean createScheduled;
     private boolean connectionRefreshRequested;
@@ -137,7 +138,13 @@ public final class EnderIOLegacyGridNode implements IGridNode {
     @Override
     public void loadFromNBT(final String name, final NBTTagCompound data) {
         if (data != null && data.hasKey(name)) {
-            this.managedNode.loadFromNBT(data.getCompoundTag(name));
+            final NBTTagCompound nodeTag = data.getCompoundTag(name);
+            this.managedNode.loadFromNBT(nodeTag);
+            if (this.managedNode.getNode() == null) {
+                this.pendingNodeNbt = nodeTag.copy();
+            } else {
+                this.pendingNodeNbt = null;
+            }
         }
     }
 
@@ -147,7 +154,12 @@ public final class EnderIOLegacyGridNode implements IGridNode {
             return;
         }
         final NBTTagCompound nodeTag = new NBTTagCompound();
-        this.managedNode.saveToNBT(nodeTag);
+        if (this.managedNode.getNode() != null) {
+            this.managedNode.saveToNBT(nodeTag);
+        } else if (this.pendingNodeNbt != null) {
+            // The managed node has not been created by the first tick yet: preserve read pending data.
+            nodeTag.merge(this.pendingNodeNbt.copy());
+        }
         data.setTag(name, nodeTag);
     }
 
@@ -192,6 +204,9 @@ public final class EnderIOLegacyGridNode implements IGridNode {
             final BlockPos currentPos = this.access.appcompat$pos();
             if (currentWorld instanceof WorldServer serverWorld && currentPos != null) {
                 this.managedNode.create(serverWorld, currentPos);
+                if (this.managedNode.getNode() != null) {
+                    this.pendingNodeNbt = null;
+                }
             }
             this.refreshConnections();
         });

@@ -1,0 +1,16 @@
+{
+  "required": false,
+  "minVersion": "0.8",
+  "package": "github.formlessdragon.appcompat.mixins",
+  "compatibilityLevel": "JAVA_21",
+  "plugin": "github.formlessdragon.appcompat.MixinConfigPlugin",
+  "target": "@env(DEFAULT)",
+  "mixins": [
+    "enderioae.MixinAbstractConduit",
+    "enderioae.MixinMEConduit",
+    "enderioae.MixinMEConduitGrid",
+    "enderioae.MixinTileConduitBundle"
+  ],
+  "client": [],
+  "server": []
+}

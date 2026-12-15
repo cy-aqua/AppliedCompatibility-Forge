@@ -769,18 +769,25 @@ tasks.register('verifyProductionBootstrap') {
                 def urls = ([artifact] + sourceSets.main.compileClasspath.files).collect { it.toURI().toURL() } as URL[]
                 def loader = new URLClassLoader(urls, ClassLoader.getPlatformClassLoader())
                 try {
+                    def verifyMixinConfig = { String name ->
+                        def resource = zip.getEntry(name)
+                        assert resource != null : 'Missing mixin config ' + name
+                        def config = new groovy.json.JsonSlurper().parse(zip.getInputStream(resource))
+                        ((config.mixins ?: []) + (config.client ?: []) + (config.server ?: [])).each { mixin ->
+                            assert zip.getEntry((config.package + '.' + mixin).replace('.', '/') + '.class') != null :
+                                'Missing mixin class ' + mixin
+                        }
+                        if (config.refmap) assert zip.getEntry(config.refmap) != null : 'Missing mixin refmap ' + config.refmap
+                    }
                     def core = loader.loadClass(entry).getDeclaredConstructor().newInstance()
                     if (core.class.methods.any { it.name == 'getMixinConfigs' }) {
-                        core.getMixinConfigs().each { name ->
-                            def resource = zip.getEntry(name)
-                            assert resource != null : 'Missing early mixin config ' + name
-                            def config = new groovy.json.JsonSlurper().parse(zip.getInputStream(resource))
-                            ((config.mixins ?: []) + (config.client ?: []) + (config.server ?: [])).each { mixin ->
-                                assert zip.getEntry((config.package + '.' + mixin).replace('.', '/') + '.class') != null
-                            }
-                            if (config.refmap) assert zip.getEntry(config.refmap) != null
-                        }
+                        core.getMixinConfigs().each { name -> verifyMixinConfig(name) }
                     }
+                    def lateLoaderEntry = 'github.formlessdragon.appcompat.AppCompatEnderIoAeMixinLoader'
+                    assert zip.getEntry(lateLoaderEntry.replace('.', '/') + '.class') != null :
+                        'Production jar lost the EnderIO late mixin loader'
+                    def lateLoader = loader.loadClass(lateLoaderEntry).getDeclaredConstructor().newInstance()
+                    lateLoader.getMixinConfigs().each { name -> verifyMixinConfig(name) }
                 } finally { loader.close() }
             }
             if (propertyBool('use_access_transformer')) {

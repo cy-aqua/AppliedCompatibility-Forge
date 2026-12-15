@@ -11,6 +11,8 @@ import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import github.formlessdragon.appcompat.AppCompatConfig;
+import github.formlessdragon.appcompat.AppCompatEnderIoAeMixinLoader;
+import github.formlessdragon.appcompat.AppCompatLoadingPlugin;
 import github.formlessdragon.appcompat.AppCompatMixinDecisions;
 import github.formlessdragon.appcompat.MixinConfigPlugin;
 import github.formlessdragon.appcompat.bridge.enderioae.EnderIOGridBlockAccess;
@@ -21,6 +23,7 @@ import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.util.EnumFacing;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.world.World;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.objectweb.asm.ClassReader;
 import org.objectweb.asm.Type;
@@ -45,6 +48,7 @@ import java.util.Map;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -69,16 +73,37 @@ class EnderIOAEIntegrationContractTest {
         assertEquals("appliedenergistics2|API", values.get("provides"));
     }
 
+    @AfterEach
+    void resetLateGateAndConfig() {
+        EnderIOAEMixinGate.setModLoadedSupplierForTesting(null);
+        AppCompatConfig.enableEnderIOAppliedEnergistics = true;
+        AppCompatMixinDecisions.refreshFromEnvironment();
+    }
+
     @Test
-    void mixinConfigRegistersEnderIoMixinsAndGatesOnModPresence() throws Exception {
-        final JsonObject root = readJsonResource("appcompat.mixin.json");
-        assertEquals("github.formlessdragon.appcompat.mixins", root.get("package").getAsString());
-        assertEquals("github.formlessdragon.appcompat.MixinConfigPlugin", root.get("plugin").getAsString());
-        final JsonArray mixins = root.getAsJsonArray("mixins");
+    void earlyAndLateMixinConfigsAreSeparated() throws Exception {
+        assertEquals(List.of("appcompat.mixin.json"), new AppCompatLoadingPlugin().getMixinConfigs());
+        final JsonObject earlyRoot = readJsonResource("appcompat.mixin.json");
+        assertEquals("github.formlessdragon.appcompat.mixins", earlyRoot.get("package").getAsString());
+        assertEquals("github.formlessdragon.appcompat.MixinConfigPlugin", earlyRoot.get("plugin").getAsString());
+        final JsonArray earlyMixins = earlyRoot.getAsJsonArray("mixins");
+        assertEquals(3, earlyMixins.size());
+        for (int i = 0; i < earlyMixins.size(); i++) {
+            assertFalse(earlyMixins.get(i).getAsString().startsWith("enderioae."),
+                "EnderIO mixins must not be in the early config");
+        }
+
+        assertEquals(List.of("appcompat.enderioae.mixin.json"),
+            new AppCompatEnderIoAeMixinLoader().getMixinConfigs());
+        final JsonObject lateRoot = readJsonResource("appcompat.enderioae.mixin.json");
+        assertEquals("github.formlessdragon.appcompat.mixins", lateRoot.get("package").getAsString());
+        assertEquals("github.formlessdragon.appcompat.MixinConfigPlugin", lateRoot.get("plugin").getAsString());
+        final JsonArray mixins = lateRoot.getAsJsonArray("mixins");
         final List<String> names = new ArrayList<>();
         for (int i = 0; i < mixins.size(); i++) {
             names.add(mixins.get(i).getAsString());
         }
+        assertEquals(4, names.size());
         assertTrue(names.contains("enderioae.MixinAbstractConduit"));
         assertTrue(names.contains("enderioae.MixinMEConduit"));
         assertTrue(names.contains("enderioae.MixinMEConduitGrid"));
@@ -87,23 +112,50 @@ class EnderIOAEIntegrationContractTest {
         assertFalse(names.contains("enderioae.MixinConduitSwapperWirelessHelper"));
         assertFalse(names.contains("enderioae.MixinThings"));
         assertFalse(names.contains("enderioae.MixinEnderIO"));
+        assertEquals(0, lateRoot.getAsJsonArray("client").size());
+        assertEquals(0, lateRoot.getAsJsonArray("server").size());
+    }
+
+    @Test
+    void lateMixinGateUsesForgeModTableAndConfigSwitch() {
+        final AppCompatEnderIoAeMixinLoader loader = new AppCompatEnderIoAeMixinLoader();
+        final String config = AppCompatEnderIoAeMixinLoader.MIXIN_CONFIG;
+        final String mixin = "github.formlessdragon.appcompat.mixins.enderioae.MixinMEConduit";
+        final String target = "crazypants.enderio.conduit.me.conduit.MEConduit";
 
         assertTrue(AppCompatConfig.enableEnderIOAppliedEnergistics,
             "The EnderIO ME conduit compatibility switch must default to enabled");
-        // Without the EIO conduit mod on the runtime mod list, the gate must decline even with config enabled.
-        assertFalse(AppCompatMixinDecisions.shouldApply("enderioae.MixinMEConduit"));
-        assertFalse(AppCompatMixinDecisions.shouldApply("enderioae.MixinMEConduitGrid"));
-        assertFalse(AppCompatMixinDecisions.shouldApply("enderioae.MixinTileConduitBundle"));
-        assertFalse(AppCompatMixinDecisions.shouldApply("enderioae.MixinAbstractConduit"));
-        assertFalse(new MixinConfigPlugin().shouldApplyMixin(
-            "crazypants.enderio.conduit.me.conduit.MEConduit",
-            "github.formlessdragon.appcompat.mixins.enderioae.MixinMEConduit"
-        ));
-        // The unrelated Minecraft registry mixins remain enabled.
-        assertTrue(AppCompatMixinDecisions.shouldApply("mc.MixinGameRegistry"));
         assertTrue(EnderIOCompatibilityPolicy.shouldApplyEnderIOAEMixin(true, true));
         assertFalse(EnderIOCompatibilityPolicy.shouldApplyEnderIOAEMixin(true, false));
         assertFalse(EnderIOCompatibilityPolicy.shouldApplyEnderIOAEMixin(false, true));
+
+        // Early/absent mod table: late loader must not queue the config and decisions must decline.
+        EnderIOAEMixinGate.setModLoadedSupplierForTesting(() -> false);
+        AppCompatConfig.enableEnderIOAppliedEnergistics = true;
+        AppCompatMixinDecisions.refreshFromEnvironment();
+        assertFalse(EnderIOAEMixinGate.isEnderIOConduitModLoaded());
+        assertFalse(loader.shouldMixinConfigQueue(config));
+        assertFalse(AppCompatMixinDecisions.shouldApply("enderioae.MixinMEConduit"));
+        assertFalse(new MixinConfigPlugin().shouldApplyMixin(target, mixin));
+        assertTrue(AppCompatMixinDecisions.shouldApply("mc.MixinGameRegistry"));
+
+        // Late pass with the EIO mod present and config enabled: queue config and apply mixins.
+        EnderIOAEMixinGate.setModLoadedSupplierForTesting(() -> true);
+        AppCompatConfig.enableEnderIOAppliedEnergistics = true;
+        AppCompatMixinDecisions.refreshFromEnvironment();
+        assertTrue(EnderIOAEMixinGate.isEnderIOConduitModLoaded());
+        assertTrue(loader.shouldMixinConfigQueue(config));
+        assertFalse(loader.shouldMixinConfigQueue("appcompat.mixin.json"));
+        assertTrue(AppCompatMixinDecisions.shouldApply("enderioae.MixinMEConduit"));
+        assertTrue(AppCompatMixinDecisions.shouldApply("enderioae.MixinAbstractConduit"));
+        assertTrue(new MixinConfigPlugin().shouldApplyMixin(target, mixin));
+
+        // Mod present but compatibility switch disabled: neither queue nor apply.
+        AppCompatConfig.enableEnderIOAppliedEnergistics = false;
+        AppCompatMixinDecisions.refreshFromEnvironment();
+        assertFalse(loader.shouldMixinConfigQueue(config));
+        assertFalse(AppCompatMixinDecisions.shouldApply("enderioae.MixinMEConduit"));
+        assertFalse(new MixinConfigPlugin().shouldApplyMixin(target, mixin));
     }
 
     @Test
@@ -131,6 +183,7 @@ class EnderIOAEIntegrationContractTest {
 
         final List<String> injectionTargets = new ArrayList<>();
         MethodNode onAddedToBundle = null;
+        MethodNode writeToNbtHandler = null;
         for (final MethodNode method : conduit.methods) {
             final AnnotationNode inject = findAnnotation(method.visibleAnnotations, method.invisibleAnnotations,
                 INJECT_ANNOTATION);
@@ -144,12 +197,18 @@ class EnderIOAEIntegrationContractTest {
                 if ("onAddedToBundle".equals(targetName)) {
                     onAddedToBundle = method;
                 }
+                if ("writeToNBT".equals(targetName)) {
+                    writeToNbtHandler = method;
+                }
             } else if (target instanceof List<?> list) {
                 for (final Object entry : list) {
                     final String targetName = String.valueOf(entry);
                     injectionTargets.add(targetName);
                     if ("onAddedToBundle".equals(targetName)) {
                         onAddedToBundle = method;
+                    }
+                    if ("writeToNBT".equals(targetName)) {
+                        writeToNbtHandler = method;
                     }
                 }
             }
@@ -171,6 +230,22 @@ class EnderIOAEIntegrationContractTest {
             "github/formlessdragon/appcompat/mixins/enderioae/MixinMEConduit");
         assertTrue(conduitBytes.contains("appcompat_enderio_me_node"),
             "MixinMEConduit must persist the managed AE node under the compatibility NBT key");
+        assertNotNull(writeToNbtHandler);
+        boolean readsPendingNodeNbt = false;
+        boolean writesNbtTag = false;
+        for (final AbstractInsnNode instruction : writeToNbtHandler.instructions.toArray()) {
+            if (instruction instanceof FieldInsnNode field && "appcompat$pendingNodeNbt".equals(field.name)) {
+                readsPendingNodeNbt = true;
+            }
+            if (instruction instanceof MethodInsnNode call && "setTag".equals(call.name)
+                && "net/minecraft/nbt/NBTTagCompound".equals(call.owner)) {
+                writesNbtTag = true;
+            }
+        }
+        assertTrue(readsPendingNodeNbt,
+            "MixinMEConduit.writeToNBT must fall back to appcompat$pendingNodeNbt before first tick");
+        assertTrue(writesNbtTag,
+            "MixinMEConduit.writeToNBT must write the pending NBT back to the conduit root tag");
 
         final ClassNode grid = readClassResource(
             "github/formlessdragon/appcompat/mixins/enderioae/MixinMEConduitGrid");
@@ -226,6 +301,8 @@ class EnderIOAEIntegrationContractTest {
             "appeng/core/api/ApiGrid",
             "appeng/api/package-info",
             "github/formlessdragon/appcompat/bridge/enderioae/EnderIOCompatibilityPolicy",
+            "github/formlessdragon/appcompat/bridge/enderioae/EnderIOAEMixinGate",
+            "github/formlessdragon/appcompat/AppCompatEnderIoAeMixinLoader",
             "github/formlessdragon/appcompat/bridge/enderioae/EnderIOGridBlockAccess",
             "github/formlessdragon/appcompat/bridge/enderioae/EnderIOConduitDirtyAccess",
             "github/formlessdragon/appcompat/bridge/enderioae/EnderIOReadOnlyCollection",
@@ -279,6 +356,37 @@ class EnderIOAEIntegrationContractTest {
         node.refreshConnections();
         assertEquals(0, node.getConnections().size());
         assertTrue(node.getGrid().getNodes().isEmpty());
+    }
+
+    @Test
+    void pendingNodeNbtSurvivesRepeatedSaveBeforeFirstTick() {
+        final EnderIOLegacyGridNode node = new EnderIOLegacyGridNode(new FakeGridBlock(), new FakeAccess());
+        final String key = "appcompat_enderio_me_node";
+        assertNull(node.newNode(), "Managed node must not be created before the first tick/world is available");
+
+        final NBTTagCompound firstRoot = new NBTTagCompound();
+        final NBTTagCompound firstNodeTag = new NBTTagCompound();
+        firstNodeTag.setString("marker", "first");
+        firstRoot.setTag(key, firstNodeTag);
+        node.loadFromNBT(key, firstRoot);
+        final NBTTagCompound firstOut = new NBTTagCompound();
+        node.saveToNBT(key, firstOut);
+        assertTrue(firstOut.hasKey(key, 10));
+        assertEquals("first", firstOut.getCompoundTag(key).getString("marker"));
+
+        // Consecutive read before the first tick creation, then save: the latest pending data must survive.
+        final NBTTagCompound secondRoot = new NBTTagCompound();
+        final NBTTagCompound secondNodeTag = new NBTTagCompound();
+        secondNodeTag.setString("marker", "second");
+        secondNodeTag.setInteger("p", 7);
+        secondRoot.setTag(key, secondNodeTag);
+        node.loadFromNBT(key, secondRoot);
+        final NBTTagCompound secondOut = new NBTTagCompound();
+        node.saveToNBT(key, secondOut);
+        assertTrue(secondOut.hasKey(key, 10));
+        assertEquals("second", secondOut.getCompoundTag(key).getString("marker"));
+        assertEquals(7, secondOut.getCompoundTag(key).getInteger("p"));
+        assertNull(node.newNode());
     }
 
     private static void assertTargets(final ClassNode node, final String internalTarget) {

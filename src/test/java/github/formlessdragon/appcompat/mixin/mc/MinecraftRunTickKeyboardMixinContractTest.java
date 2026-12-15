@@ -3,6 +3,7 @@ package github.formlessdragon.appcompat.mixin.mc;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
+import github.formlessdragon.appcompat.AppCompatEnderIoAeMixinLoader;
 import github.formlessdragon.appcompat.AppCompatLoadingPlugin;
 import github.formlessdragon.appcompat.MixinConfigPlugin;
 import org.junit.jupiter.api.Test;
@@ -64,7 +65,7 @@ class MinecraftRunTickKeyboardMixinContractTest {
         assertEquals("appcompat.refmap.json", root.get("refmap").getAsString());
 
         final JsonArray mixins = root.getAsJsonArray("mixins");
-        assertEquals(7, mixins.size());
+        assertEquals(3, mixins.size());
         final List<String> mixinNames = new ArrayList<>();
         for (int i = 0; i < mixins.size(); i++) {
             mixinNames.add(mixins.get(i).getAsString());
@@ -72,10 +73,10 @@ class MinecraftRunTickKeyboardMixinContractTest {
         assertTrue(mixinNames.contains("mc.MixinCraftingHelper"));
         assertTrue(mixinNames.contains("mc.MixinGameRegistry"));
         assertTrue(mixinNames.contains("mc.MixinEncodedPatternItem"));
-        assertTrue(mixinNames.contains("enderioae.MixinAbstractConduit"));
-        assertTrue(mixinNames.contains("enderioae.MixinMEConduit"));
-        assertTrue(mixinNames.contains("enderioae.MixinMEConduitGrid"));
-        assertTrue(mixinNames.contains("enderioae.MixinTileConduitBundle"));
+        for (final String mixinName : mixinNames) {
+            assertFalse(mixinName.startsWith("enderioae."),
+                "EnderIO mixins must live in the late config, not the early appcompat.mixin.json");
+        }
         final JsonArray client = root.getAsJsonArray("client");
         assertEquals(1, client.size());
         assertEquals("mc.MixinMinecraftRunTickKeyboard", client.get(0).getAsString());
@@ -87,6 +88,24 @@ class MinecraftRunTickKeyboardMixinContractTest {
             ),
             "The early config plugin must not skip the keyboard mixin"
         );
+
+        assertEquals(List.of("appcompat.enderioae.mixin.json"),
+            new AppCompatEnderIoAeMixinLoader().getMixinConfigs());
+        final JsonObject lateRoot = readJsonResource("appcompat.enderioae.mixin.json");
+        assertEquals("github.formlessdragon.appcompat.mixins", lateRoot.get("package").getAsString());
+        assertEquals("github.formlessdragon.appcompat.MixinConfigPlugin", lateRoot.get("plugin").getAsString());
+        final JsonArray lateMixins = lateRoot.getAsJsonArray("mixins");
+        assertEquals(4, lateMixins.size());
+        final List<String> lateMixinNames = new ArrayList<>();
+        for (int i = 0; i < lateMixins.size(); i++) {
+            lateMixinNames.add(lateMixins.get(i).getAsString());
+        }
+        assertTrue(lateMixinNames.contains("enderioae.MixinAbstractConduit"));
+        assertTrue(lateMixinNames.contains("enderioae.MixinMEConduit"));
+        assertTrue(lateMixinNames.contains("enderioae.MixinMEConduitGrid"));
+        assertTrue(lateMixinNames.contains("enderioae.MixinTileConduitBundle"));
+        assertEquals(0, lateRoot.getAsJsonArray("client").size());
+        assertEquals(0, lateRoot.getAsJsonArray("server").size());
     }
 
     @Test
