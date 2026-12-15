@@ -680,6 +680,12 @@ sourceSets {
         compileClasspath += sourceSets.main.output + sourceSets.main.compileClasspath + configurations.testCompileClasspath
         runtimeClasspath += output + sourceSets.main.output + sourceSets.main.compileClasspath + configurations.testRuntimeClasspath
     }
+    imeRegression {
+        java.srcDir 'src/test/java'
+        java.include 'github/formlessdragon/appcompat/bridge/ingameime/ImeRegressionTest.java'
+        compileClasspath += sourceSets.main.output + sourceSets.main.compileClasspath + configurations.testCompileClasspath
+        runtimeClasspath += output + sourceSets.main.output + sourceSets.main.compileClasspath + configurations.testRuntimeClasspath
+    }
 }
 def verifyFluidRegressionSources = tasks.register('verifyFluidRegressionSources') {
     dependsOn(generateTagsSource)
@@ -713,6 +719,7 @@ tasks.named('compileFluidRegressionJava').configure { dependsOn(syncDevResources
 tasks.named('compilePatternRegressionJava').configure { dependsOn(syncDevResourcesToClasses, syncDevClassesToResources) }
 tasks.named('compileKeyboardRegressionJava').configure { dependsOn(syncDevResourcesToClasses, syncDevClassesToResources) }
 tasks.named('compileEnderioRegressionJava').configure { dependsOn(syncDevResourcesToClasses, syncDevClassesToResources) }
+tasks.named('compileImeRegressionJava').configure { dependsOn(syncDevResourcesToClasses, syncDevClassesToResources) }
 
 tasks.register('patternRegressionTest', Test) {
     group = 'verification'
@@ -748,6 +755,17 @@ tasks.register('enderioRegressionTest', Test) {
     testLogging { exceptionFormat = 'full' }
 }
 
+tasks.register('imeRegressionTest', Test) {
+    group = 'verification'
+    description = 'Runs the isolated IngameIME SDL3 HWND bridge logic, gating and bytecode contract tests.'
+    dependsOn tasks.named('imeRegressionClasses'), verifyNoJavaStreams
+    testClassesDirs = sourceSets.imeRegression.output.classesDirs
+    classpath = sourceSets.imeRegression.runtimeClasspath
+    useJUnitPlatform()
+    javaLauncher.set(javaToolchains.launcherFor { languageVersion = JavaLanguageVersion.of(25) })
+    testLogging { exceptionFormat = 'full' }
+}
+
 // Inspect the production reobfuscated archive, never only the named development classes.
 tasks.register('verifyProductionBootstrap') {
     group = 'verification'
@@ -773,6 +791,10 @@ tasks.register('verifyProductionBootstrap') {
                         def resource = zip.getEntry(name)
                         assert resource != null : 'Missing mixin config ' + name
                         def config = new groovy.json.JsonSlurper().parse(zip.getInputStream(resource))
+                        if (config.plugin) {
+                            assert zip.getEntry(String.valueOf(config.plugin).replace('.', '/') + '.class') != null :
+                                'Missing mixin plugin class ' + config.plugin
+                        }
                         ((config.mixins ?: []) + (config.client ?: []) + (config.server ?: [])).each { mixin ->
                             assert zip.getEntry((config.package + '.' + mixin).replace('.', '/') + '.class') != null :
                                 'Missing mixin class ' + mixin
@@ -783,11 +805,23 @@ tasks.register('verifyProductionBootstrap') {
                     if (core.class.methods.any { it.name == 'getMixinConfigs' }) {
                         core.getMixinConfigs().each { name -> verifyMixinConfig(name) }
                     }
-                    def lateLoaderEntry = 'github.formlessdragon.appcompat.AppCompatEnderIoAeMixinLoader'
-                    assert zip.getEntry(lateLoaderEntry.replace('.', '/') + '.class') != null :
-                        'Production jar lost the EnderIO late mixin loader'
-                    def lateLoader = loader.loadClass(lateLoaderEntry).getDeclaredConstructor().newInstance()
-                    lateLoader.getMixinConfigs().each { name -> verifyMixinConfig(name) }
+                    [
+                        'github.formlessdragon.appcompat.AppCompatEnderIoAeMixinLoader',
+                        'github.formlessdragon.appcompat.AppCompatIngameImeMixinLoader'
+                    ].each { lateLoaderEntry ->
+                        assert zip.getEntry(lateLoaderEntry.replace('.', '/') + '.class') != null :
+                            'Production jar lost late mixin loader ' + lateLoaderEntry
+                        def lateLoader = loader.loadClass(lateLoaderEntry).getDeclaredConstructor().newInstance()
+                        lateLoader.getMixinConfigs().each { name -> verifyMixinConfig(name) }
+                    }
+                    def entries = zip.entries()
+                    while (entries.hasMoreElements()) {
+                        def entryName = entries.nextElement().name
+                        assert !entryName.startsWith('com/dhj/ingameime/') :
+                            'Production jar must not bundle IngameIME classes: ' + entryName
+                        assert !entryName.startsWith('org/lwjgl/sdl/') :
+                            'Production jar must not bundle lwjgl-sdl classes: ' + entryName
+                    }
                 } finally { loader.close() }
             }
             if (propertyBool('use_access_transformer')) {

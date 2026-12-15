@@ -42,6 +42,11 @@ dependencies {
     compileOnly files("${local}/gtlite-minimal-test/stage5/full/mods/gamefixerupper-7abe7d9.dirty.jar")
     compileOnly files("$gtlite/!mixinbooter-10.7.jar")
 
+    // IngameIME 1.0.2 SDL3 HWND bridge target (compileOnly: never bundled into the produced mod jar).
+    def ingameImeJar = file("${local}/gtlite-minimal-test/stage5/full/mods/ingameime-1.0.2.jar")
+    assert ingameImeJar.isFile() : "Missing local IngameIME 1.0.2 jar: " + ingameImeJar
+    compileOnly files(ingameImeJar)
+
     // EnderIO 5.4.2 ME conduit bridge (compileOnly: never bundled into the produced mod jar).
     def enderIoJar = file("${local}/gtlite-minimal-test/stage5/full/mods/enderio-1.12.2-5.4.2-all.jar")
     assert enderIoJar.isFile() : "Missing local EnderIO 5.4.2 jar: " + enderIoJar

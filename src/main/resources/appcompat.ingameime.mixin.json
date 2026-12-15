@@ -1,0 +1,13 @@
+{
+  "required": false,
+  "minVersion": "0.8",
+  "package": "github.formlessdragon.appcompat.mixin.ingameime",
+  "plugin": "github.formlessdragon.appcompat.mixin.ingameime.IngameImeMixinPlugin",
+  "compatibilityLevel": "JAVA_21",
+  "mixins": [],
+  "client": [
+    "MixinIngameImeInternal"
+  ],
+  "server": [],
+  "setSourceFile": true
+}
