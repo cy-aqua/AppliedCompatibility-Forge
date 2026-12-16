@@ -55,6 +55,11 @@ dependencies {
     assert enderCoreJar.isFile() : "Missing local EnderCore jar: " + enderCoreJar
     compileOnly files(enderCoreJar)
 
+    // Crafting Station 0.1.8a bugfix target (compileOnly: never bundled into the produced mod jar).
+    def craftingStationJar = file("${local}/gtlite-minimal-test/stage5/full/mods/craftingstation-0.1.8a.jar")
+    assert craftingStationJar.isFile() : "Missing local Crafting Station 0.1.8a jar: " + craftingStationJar
+    compileOnly files(craftingStationJar)
+
     compileOnly 'com.google.code.findbugs:jsr305:3.0.2'
     def localFastutil = file("${local}/.gradle/caches/modules-2/files-2.1/it.unimi.dsi/fastutil/8.5.18/a6cff377eecc19c2037bf31568a6d7106b50ba1f/fastutil-8.5.18.jar")
     if (localFastutil.isFile()) {

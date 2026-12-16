@@ -717,6 +717,12 @@ sourceSets {
         compileClasspath += sourceSets.main.output + sourceSets.main.compileClasspath + configurations.testCompileClasspath
         runtimeClasspath += output + sourceSets.main.output + sourceSets.main.compileClasspath + configurations.testRuntimeClasspath
     }
+    craftingStationRegression {
+        java.srcDir 'src/test/java'
+        java.include 'github/formlessdragon/appcompat/bridge/craftingstation/CraftingStationRegressionTest.java'
+        compileClasspath += sourceSets.main.output + sourceSets.main.compileClasspath + configurations.testCompileClasspath
+        runtimeClasspath += output + sourceSets.main.output + sourceSets.main.compileClasspath + configurations.testRuntimeClasspath
+    }
 }
 def verifyFluidRegressionSources = tasks.register('verifyFluidRegressionSources') {
     dependsOn(generateTagsSource)
@@ -756,6 +762,7 @@ tasks.named('compileLegacyHolderJava').configure { dependsOn(syncDevResourcesToC
 tasks.named('compileScalingGuisRegressionJava').configure { dependsOn(syncDevResourcesToClasses, syncDevClassesToResources) }
 tasks.named('compileTinyTntRegressionJava').configure { dependsOn(syncDevResourcesToClasses, syncDevClassesToResources) }
 tasks.named('compileGtToolTransferRegressionJava').configure { dependsOn(syncDevResourcesToClasses, syncDevClassesToResources) }
+tasks.named('compileCraftingStationRegressionJava').configure { dependsOn(syncDevResourcesToClasses, syncDevClassesToResources) }
 
 tasks.register('patternRegressionTest', Test) {
     group = 'verification'
@@ -857,6 +864,17 @@ tasks.register('gtToolTransferRegressionTest', Test) {
     testLogging { exceptionFormat = 'full' }
 }
 
+tasks.register('craftingStationRegressionTest', Test) {
+    group = 'verification'
+    description = 'Runs the isolated Crafting Station (GregTech #2901 workbench & craftingstation-0.1.8a) bugfix, gating, and bytecode contract tests.'
+    dependsOn tasks.named('craftingStationRegressionClasses'), verifyNoJavaStreams
+    testClassesDirs = sourceSets.craftingStationRegression.output.classesDirs
+    classpath = sourceSets.craftingStationRegression.runtimeClasspath
+    useJUnitPlatform()
+    javaLauncher.set(javaToolchains.launcherFor { languageVersion = JavaLanguageVersion.of(25) })
+    testLogging { exceptionFormat = 'full' }
+}
+
 // Inspect the production reobfuscated archive, never only the named development classes.
 tasks.register('verifyProductionBootstrap') {
     group = 'verification'
@@ -906,7 +924,8 @@ tasks.register('verifyProductionBootstrap') {
                         'github.formlessdragon.appcompat.AppCompatEnderIoAeMixinLoader',
                         'github.formlessdragon.appcompat.AppCompatIngameImeMixinLoader',
                         'github.formlessdragon.appcompat.AppCompatScalingGuisMixinLoader',
-                        'github.formlessdragon.appcompat.AppCompatGtToolTransferMixinLoader'
+                        'github.formlessdragon.appcompat.AppCompatGtToolTransferMixinLoader',
+                        'github.formlessdragon.appcompat.AppCompatCraftingStationMixinLoader'
                     ].each { lateLoaderEntry ->
                         assert zip.getEntry(lateLoaderEntry.replace('.', '/') + '.class') != null :
                             'Production jar lost late mixin loader ' + lateLoaderEntry
@@ -933,6 +952,8 @@ tasks.register('verifyProductionBootstrap') {
                             'Production jar must not bundle Obscure Tooltips classes: ' + entryName
                         assert !entryName.startsWith('gregtechlite/') :
                             'Production jar must not bundle GTLiteCore classes: ' + entryName
+                        assert !entryName.startsWith('com/tfar/craftingstation/') :
+                            'Production jar must not bundle CraftingStation classes: ' + entryName
                     }
                 } finally { loader.close() }
             }

@@ -1,0 +1,22 @@
+{
+  "required": false,
+  "minVersion": "0.8",
+  "package": "github.formlessdragon.appcompat.mixin.gtworkbench",
+  "plugin": "github.formlessdragon.appcompat.mixin.gtworkbench.GtWorkbenchMixinPlugin",
+  "compatibilityLevel": "JAVA_21",
+  "mixins": [
+    "MixinMetaTileEntityWorkbench",
+    "MixinCraftingRecipeLogic",
+    "MixinCraftingRecipeMemory",
+    "MixinMemorizedRecipe",
+    "MixinCraftingOutputSlotSH",
+    "MixinCraftingOutputMS",
+    "MixinCraftingInputSlot",
+    "MixinCraftingInputSlotSH",
+    "MixinRecipeMemorySlot",
+    "MixinItemHandlerList"
+  ],
+  "client": [],
+  "server": [],
+  "setSourceFile": true
+}

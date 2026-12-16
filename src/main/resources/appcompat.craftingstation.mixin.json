@@ -1,0 +1,17 @@
+{
+  "required": false,
+  "minVersion": "0.8",
+  "package": "github.formlessdragon.appcompat.mixin.craftingstation",
+  "plugin": "github.formlessdragon.appcompat.mixin.craftingstation.CraftingStationModMixinPlugin",
+  "compatibilityLevel": "JAVA_21",
+  "mixins": [
+    "MixinCraftingStationTile",
+    "MixinCraftingStationContainer",
+    "MixinSlotFastCraft"
+  ],
+  "client": [
+    "MixinCraftingStationScreen"
+  ],
+  "server": [],
+  "setSourceFile": true
+}
