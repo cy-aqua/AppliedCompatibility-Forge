@@ -711,6 +711,12 @@ sourceSets {
         compileClasspath += sourceSets.main.output + sourceSets.main.compileClasspath + configurations.testCompileClasspath
         runtimeClasspath += output + sourceSets.main.output + sourceSets.main.compileClasspath + configurations.testRuntimeClasspath
     }
+    gtToolTransferRegression {
+        java.srcDir 'src/test/java'
+        java.include 'github/formlessdragon/appcompat/bridge/gttooltransfer/GtToolRecipeTransferRegressionTest.java'
+        compileClasspath += sourceSets.main.output + sourceSets.main.compileClasspath + configurations.testCompileClasspath
+        runtimeClasspath += output + sourceSets.main.output + sourceSets.main.compileClasspath + configurations.testRuntimeClasspath
+    }
 }
 def verifyFluidRegressionSources = tasks.register('verifyFluidRegressionSources') {
     dependsOn(generateTagsSource)
@@ -749,6 +755,7 @@ tasks.named('compileImeRegressionJava').configure { dependsOn(syncDevResourcesTo
 tasks.named('compileLegacyHolderJava').configure { dependsOn(syncDevResourcesToClasses, syncDevClassesToResources) }
 tasks.named('compileScalingGuisRegressionJava').configure { dependsOn(syncDevResourcesToClasses, syncDevClassesToResources) }
 tasks.named('compileTinyTntRegressionJava').configure { dependsOn(syncDevResourcesToClasses, syncDevClassesToResources) }
+tasks.named('compileGtToolTransferRegressionJava').configure { dependsOn(syncDevResourcesToClasses, syncDevClassesToResources) }
 
 tasks.register('patternRegressionTest', Test) {
     group = 'verification'
@@ -839,6 +846,17 @@ tasks.register('tinyTntRegressionTest', Test) {
     testLogging { exceptionFormat = 'full' }
 }
 
+tasks.register('gtToolTransferRegressionTest', Test) {
+    group = 'verification'
+    description = 'Runs the isolated GregTech multi-material tool HEI/AE2S recipe-transfer expansion, gating, and bytecode contract tests.'
+    dependsOn tasks.named('gtToolTransferRegressionClasses'), verifyNoJavaStreams
+    testClassesDirs = sourceSets.gtToolTransferRegression.output.classesDirs
+    classpath = sourceSets.gtToolTransferRegression.runtimeClasspath
+    useJUnitPlatform()
+    javaLauncher.set(javaToolchains.launcherFor { languageVersion = JavaLanguageVersion.of(25) })
+    testLogging { exceptionFormat = 'full' }
+}
+
 // Inspect the production reobfuscated archive, never only the named development classes.
 tasks.register('verifyProductionBootstrap') {
     group = 'verification'
@@ -887,7 +905,8 @@ tasks.register('verifyProductionBootstrap') {
                     [
                         'github.formlessdragon.appcompat.AppCompatEnderIoAeMixinLoader',
                         'github.formlessdragon.appcompat.AppCompatIngameImeMixinLoader',
-                        'github.formlessdragon.appcompat.AppCompatScalingGuisMixinLoader'
+                        'github.formlessdragon.appcompat.AppCompatScalingGuisMixinLoader',
+                        'github.formlessdragon.appcompat.AppCompatGtToolTransferMixinLoader'
                     ].each { lateLoaderEntry ->
                         assert zip.getEntry(lateLoaderEntry.replace('.', '/') + '.class') != null :
                             'Production jar lost late mixin loader ' + lateLoaderEntry

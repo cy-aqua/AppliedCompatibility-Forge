@@ -1,0 +1,15 @@
+{
+  "required": false,
+  "minVersion": "0.8",
+  "package": "github.formlessdragon.appcompat.mixin.gttooltransfer",
+  "plugin": "github.formlessdragon.appcompat.mixin.gttooltransfer.GtToolTransferMixinPlugin",
+  "compatibilityLevel": "JAVA_21",
+  "mixins": [
+    "MixinRecipeTransferPacket"
+  ],
+  "client": [
+    "MixinStandardRecipeTransferHandler"
+  ],
+  "server": [],
+  "setSourceFile": true
+}
