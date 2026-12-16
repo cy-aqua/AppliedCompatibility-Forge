@@ -1,0 +1,13 @@
+{
+  "required": false,
+  "minVersion": "0.8",
+  "package": "github.formlessdragon.appcompat.mixin.gtterminal",
+  "plugin": "github.formlessdragon.appcompat.mixin.gtterminal.GtTerminalMixinPlugin",
+  "compatibilityLevel": "JAVA_21",
+  "mixins": [
+    "MixinSearchEngine"
+  ],
+  "client": [],
+  "server": [],
+  "setSourceFile": true
+}

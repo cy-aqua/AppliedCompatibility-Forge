@@ -1,0 +1,13 @@
+{
+  "required": false,
+  "minVersion": "0.8",
+  "package": "github.formlessdragon.appcompat.mixin.gtliteae",
+  "plugin": "github.formlessdragon.appcompat.mixin.gtliteae.GtLiteAeMixinPlugin",
+  "compatibilityLevel": "JAVA_21",
+  "mixins": [
+    "MixinGtLiteAeItemSource"
+  ],
+  "client": [],
+  "server": [],
+  "setSourceFile": true
+}

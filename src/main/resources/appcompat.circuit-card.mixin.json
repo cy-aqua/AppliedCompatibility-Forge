@@ -15,6 +15,7 @@
     "MixinGregTechCircuitPatternDetails",
     "MixinCircuitCardExtendedEncodingTermPart",
     "MixinCircuitCardExtendedProviderSelectionBridge",
+    "MixinCircuitCardExtendedProviderSelectionBridgeHost",
     "MixinCircuitCardContainerExtendedEncodingTerm"
   ],
   "client": [

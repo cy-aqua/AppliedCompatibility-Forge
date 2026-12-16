@@ -43,6 +43,10 @@ public final class CircuitCardAbiBridge {
     private static volatile boolean circuitImportModeClassResolved;
     private static volatile Class<?> circuitImportModeClass;
 
+    private static final String EXTENDED_PROVIDER_HOST_FIELD = "val$host";
+    private static final String GET_ENCODED_PATTERN_METHOD = "getEncodedPattern";
+    private static final String SET_ENCODED_PATTERN_METHOD = "setEncodedPattern";
+
     private CircuitCardAbiBridge() {
     }
 
@@ -79,6 +83,142 @@ public final class CircuitCardAbiBridge {
         } catch (final Throwable t) {
             AppliedCompatibility.LOGGER.warn("Failed reading ProviderSelectionSession.directoryRevision", t);
             return 0L;
+        }
+    }
+
+    /**
+     * Consumes the encoded pattern held by {@code ExtendedProviderSelectionBridge$1}'s captured
+     * {@code val$host} when it matches {@code expectedPattern}, returning a snapshot for rollback
+     * or {@code null} if the source slot did not hold the expected pattern.
+     */
+    @Nullable
+    public static ItemStack consumeExtendedProviderUploadSource(@Nullable final Object bridgeHost,
+                                                                @Nullable final ItemStack expectedPattern) {
+        if (bridgeHost == null || expectedPattern == null || expectedPattern.isEmpty()) {
+            return null;
+        }
+        final ExtendedHostAccess access = resolveExtendedProviderHostAccess(bridgeHost);
+        if (access == null) {
+            return null;
+        }
+        try {
+            final ItemStack current = access.getEncodedPattern();
+            if (current == null || current.isEmpty() || !ItemStack.areItemStacksEqual(current, expectedPattern)) {
+                return null;
+            }
+            final ItemStack snapshot = current.copy();
+            access.setEncodedPattern(ItemStack.EMPTY);
+            return snapshot;
+        } catch (final Throwable t) {
+            AppliedCompatibility.LOGGER.warn(
+                "Failed consuming upload source via ExtendedProviderSelectionBridge$1 val$host", t
+            );
+            return null;
+        }
+    }
+
+    /**
+     * Restores a previously consumed encoded pattern back into
+     * {@code ExtendedProviderSelectionBridge$1}'s captured {@code val$host}.
+     */
+    public static void restoreExtendedProviderUploadSource(@Nullable final Object bridgeHost,
+                                                           @Nullable final ItemStack snapshot) {
+        if (bridgeHost == null || snapshot == null || snapshot.isEmpty()) {
+            return;
+        }
+        final ExtendedHostAccess access = resolveExtendedProviderHostAccess(bridgeHost);
+        if (access == null) {
+            return;
+        }
+        try {
+            access.setEncodedPattern(snapshot.copy());
+        } catch (final Throwable t) {
+            AppliedCompatibility.LOGGER.warn(
+                "Failed restoring upload source via ExtendedProviderSelectionBridge$1 val$host", t
+            );
+        }
+    }
+
+    @Nullable
+    private static ExtendedHostAccess resolveExtendedProviderHostAccess(final Object bridgeHost) {
+        try {
+            Object targetHost = bridgeHost;
+            Class<?> lookupType = bridgeHost.getClass();
+            Field hostField = null;
+            for (Class<?> c = bridgeHost.getClass(); c != null && hostField == null; c = c.getSuperclass()) {
+                try {
+                    hostField = c.getDeclaredField(EXTENDED_PROVIDER_HOST_FIELD);
+                } catch (final NoSuchFieldException ignored) {
+                    // Walk superclass hierarchy if wrapped.
+                }
+            }
+            if (hostField != null) {
+                hostField.setAccessible(true);
+                final Object inner = hostField.get(bridgeHost);
+                if (inner == null) {
+                    return null;
+                }
+                targetHost = inner;
+                lookupType = hostField.getType();
+            }
+            final Method getter = findAccessibleMethod(lookupType, targetHost.getClass(), GET_ENCODED_PATTERN_METHOD);
+            final Method setter = findAccessibleMethod(
+                lookupType, targetHost.getClass(), SET_ENCODED_PATTERN_METHOD, ItemStack.class
+            );
+            if (getter == null || setter == null) {
+                return null;
+            }
+            return new ExtendedHostAccess(targetHost, getter, setter);
+        } catch (final Throwable t) {
+            AppliedCompatibility.LOGGER.warn(
+                "Unable to resolve ExtendedProviderSelectionBridge$1 val$host handles", t
+            );
+            return null;
+        }
+    }
+
+    @Nullable
+    private static Method findAccessibleMethod(final Class<?> preferredType,
+                                               final Class<?> runtimeType,
+                                               final String name,
+                                               final Class<?>... parameterTypes) {
+        try {
+            final Method m = preferredType.getMethod(name, parameterTypes);
+            m.setAccessible(true);
+            return m;
+        } catch (final NoSuchMethodException ignored) {
+            // Fall back to runtime type.
+        }
+        try {
+            final Method m = runtimeType.getMethod(name, parameterTypes);
+            m.setAccessible(true);
+            return m;
+        } catch (final NoSuchMethodException ignored) {
+            return null;
+        }
+    }
+
+    private static final class ExtendedHostAccess {
+        private final Object host;
+        private final Method getEncodedPattern;
+        private final Method setEncodedPattern;
+
+        private ExtendedHostAccess(final Object host,
+                                   final Method getEncodedPattern,
+                                   final Method setEncodedPattern) {
+            this.host = host;
+            this.getEncodedPattern = getEncodedPattern;
+            this.setEncodedPattern = setEncodedPattern;
+        }
+
+        @Nullable
+        private ItemStack getEncodedPattern() throws ReflectiveOperationException {
+            final Object result = this.getEncodedPattern.invoke(this.host);
+            return result instanceof ItemStack stack ? stack : null;
+        }
+
+        private void setEncodedPattern(final ItemStack stack) throws ReflectiveOperationException {
+            this.setEncodedPattern.invoke(this.host, stack);
         }
     }
 

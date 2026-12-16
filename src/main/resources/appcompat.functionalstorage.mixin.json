@@ -1,0 +1,14 @@
+{
+  "required": false,
+  "minVersion": "0.8",
+  "package": "github.formlessdragon.appcompat.mixin.functionalstorage",
+  "plugin": "github.formlessdragon.appcompat.mixin.functionalstorage.FunctionalStorageMixinPlugin",
+  "compatibilityLevel": "JAVA_21",
+  "mixins": [
+    "MixinFunctionalStorageAe2Compat",
+    "MixinFunctionalStorageAe2CapabilityHelper"
+  ],
+  "client": [],
+  "server": [],
+  "setSourceFile": true
+}

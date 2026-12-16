@@ -1,0 +1,13 @@
+{
+  "required": false,
+  "minVersion": "0.8",
+  "package": "github.formlessdragon.appcompat.mixin.ae2additions",
+  "plugin": "github.formlessdragon.appcompat.mixin.ae2additions.Ae2AdditionsMixinPlugin",
+  "compatibilityLevel": "JAVA_21",
+  "mixins": [],
+  "client": [
+    "MixinWindowsShellNotifier"
+  ],
+  "server": [],
+  "setSourceFile": true
+}

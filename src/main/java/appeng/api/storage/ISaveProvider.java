@@ -2,5 +2,10 @@ package appeng.api.storage;
 
 public interface ISaveProvider {
 
-    void saveChanges();
+    default void saveChanges() {
+        this.saveChanges(null);
+    }
+
+    default void saveChanges(final ICellInventory<?> cellInventory) {
+    }
 }

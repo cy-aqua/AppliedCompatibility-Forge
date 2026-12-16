@@ -127,7 +127,7 @@ class CircuitCardAddonTest {
                 root.get("plugin").getAsString()
             );
             final JsonArray mixins = root.getAsJsonArray("mixins");
-            assertEquals(11, mixins.size());
+            assertEquals(12, mixins.size());
             final JsonArray client = root.getAsJsonArray("client");
             assertEquals(3, client.size());
         }

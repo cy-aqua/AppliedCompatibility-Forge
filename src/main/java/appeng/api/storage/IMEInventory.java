@@ -11,15 +11,23 @@ public interface IMEInventory<T extends IAEStack<T>> {
 
     T extractItems(T request, Actionable mode, IActionSource source);
 
-    IItemList<T> getStorageList();
+    default IItemList<T> getStorageList() {
+        final IStorageChannel<T> channel = this.getChannel();
+        if (channel == null) {
+            return null;
+        }
+        return this.getAvailableItems(channel.createList());
+    }
 
     default IItemList<T> getAvailableItems(final IItemList<T> out) {
         if (out == null) {
             throw new IllegalArgumentException("Output item list is required");
         }
         final IItemList<T> storage = getStorageList();
-        for (final T stack : storage) {
-            out.addStorage(stack);
+        if (storage != null) {
+            for (final T stack : storage) {
+                out.addStorage(stack);
+            }
         }
         return out;
     }
