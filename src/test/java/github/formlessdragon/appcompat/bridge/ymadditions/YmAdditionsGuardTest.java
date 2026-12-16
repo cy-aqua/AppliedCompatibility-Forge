@@ -234,10 +234,14 @@ class YmAdditionsGuardTest {
     void coremodRegistersClassVersionTransformerAndUnignoresCleanroomYmAdditionsJar() throws Exception {
         final AppCompatLoadingPlugin plugin = new AppCompatLoadingPlugin();
         final String[] transformers = plugin.getASMTransformerClass();
-        assertTrue(transformers != null && transformers.length == 1);
+        assertTrue(transformers != null && transformers.length >= 2);
         assertEquals(
             "github.formlessdragon.appcompat.asm.YmAdditionsClassVersionTransformer",
             transformers[0]
+        );
+        assertEquals(
+            "github.formlessdragon.appcompat.asm.ObjectHolderAnnotationTransformer",
+            transformers[1]
         );
 
         final Path modsDir = Paths.get("../gtlite-minimal-test/stage5/full/mods");

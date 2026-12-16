@@ -692,6 +692,13 @@ sourceSets {
         compileClasspath += sourceSets.main.output + sourceSets.main.compileClasspath + configurations.testCompileClasspath
         runtimeClasspath += output + sourceSets.main.output + sourceSets.main.compileClasspath + configurations.testRuntimeClasspath
     }
+    legacyHolder {
+        java.srcDir 'src/test/java'
+        java.include 'github/formlessdragon/appcompat/asm/ObjectHolderAnnotationTransformerTest.java'
+        java.include 'github/formlessdragon/appcompat/client/ClientSoundGuardTest.java'
+        compileClasspath += sourceSets.main.output + sourceSets.main.compileClasspath + configurations.testCompileClasspath
+        runtimeClasspath += output + sourceSets.main.output + sourceSets.main.compileClasspath + configurations.testRuntimeClasspath
+    }
 }
 def verifyFluidRegressionSources = tasks.register('verifyFluidRegressionSources') {
     dependsOn(generateTagsSource)
@@ -727,6 +734,7 @@ tasks.named('compileKeyboardRegressionJava').configure { dependsOn(syncDevResour
 tasks.named('compileEnderioRegressionJava').configure { dependsOn(syncDevResourcesToClasses, syncDevClassesToResources) }
 tasks.named('compileRenderlibRegressionJava').configure { dependsOn(syncDevResourcesToClasses, syncDevClassesToResources) }
 tasks.named('compileImeRegressionJava').configure { dependsOn(syncDevResourcesToClasses, syncDevClassesToResources) }
+tasks.named('compileLegacyHolderJava').configure { dependsOn(syncDevResourcesToClasses, syncDevClassesToResources) }
 
 tasks.register('patternRegressionTest', Test) {
     group = 'verification'
@@ -784,6 +792,17 @@ tasks.register('imeRegressionTest', Test) {
     testLogging { exceptionFormat = 'full' }
 }
 
+tasks.register('legacyHolderTest', Test) {
+    group = 'verification'
+    description = 'Runs the isolated ObjectHolder annotation transformer and client null SoundEvent guard regression tests.'
+    dependsOn tasks.named('legacyHolderClasses'), verifyNoJavaStreams
+    testClassesDirs = sourceSets.legacyHolder.output.classesDirs
+    classpath = sourceSets.legacyHolder.runtimeClasspath
+    useJUnitPlatform()
+    javaLauncher.set(javaToolchains.launcherFor { languageVersion = JavaLanguageVersion.of(25) })
+    testLogging { exceptionFormat = 'full' }
+}
+
 // Inspect the production reobfuscated archive, never only the named development classes.
 tasks.register('verifyProductionBootstrap') {
     group = 'verification'
@@ -823,6 +842,12 @@ tasks.register('verifyProductionBootstrap') {
                     if (core.class.methods.any { it.name == 'getMixinConfigs' }) {
                         core.getMixinConfigs().each { name -> verifyMixinConfig(name) }
                     }
+                    if (core.class.methods.any { it.name == 'getASMTransformerClass' }) {
+                        (core.getASMTransformerClass() ?: []).each { transformer ->
+                            assert zip.getEntry(String.valueOf(transformer).replace('.', '/') + '.class') != null :
+                                'Production jar lost ASM transformer class ' + transformer
+                        }
+                    }
                     [
                         'github.formlessdragon.appcompat.AppCompatEnderIoAeMixinLoader',
                         'github.formlessdragon.appcompat.AppCompatIngameImeMixinLoader'
@@ -840,6 +865,10 @@ tasks.register('verifyProductionBootstrap') {
                         assert !entryName.startsWith('org/lwjglx/') && !entryName.startsWith('meldexun/renderlib/')
                         assert !entryName.startsWith('org/lwjgl/sdl/') :
                             'Production jar must not bundle lwjgl-sdl classes: ' + entryName
+                        assert !entryName.startsWith('team/chisel/') :
+                            'Production jar must not bundle Chisel classes: ' + entryName
+                        assert !entryName.startsWith('me/eigenraven/lwjgl3ify/') :
+                            'Production jar must not bundle lwjgl3ify classes: ' + entryName
                     }
                 } finally { loader.close() }
             }

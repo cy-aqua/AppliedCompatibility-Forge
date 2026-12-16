@@ -78,8 +78,11 @@ class MinecraftRunTickKeyboardMixinContractTest {
                 "EnderIO mixins must live in the late config, not the early appcompat.mixin.json");
         }
         final JsonArray client = root.getAsJsonArray("client");
-        assertEquals(1, client.size());
-        assertEquals("mc.MixinMinecraftRunTickKeyboard", client.get(0).getAsString());
+        final List<String> clientNames = new ArrayList<>();
+        for (int i = 0; i < client.size(); i++) {
+            clientNames.add(client.get(i).getAsString());
+        }
+        assertTrue(clientNames.contains("mc.MixinMinecraftRunTickKeyboard"));
 
         assertTrue(
             new MixinConfigPlugin().shouldApplyMixin(

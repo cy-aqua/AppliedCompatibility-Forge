@@ -12,7 +12,10 @@
     "mc.MixinEncodedPatternItem"
   ],
   "client": [
-    "mc.MixinMinecraftRunTickKeyboard"
+    "mc.MixinMinecraftRunTickKeyboard",
+    "mc.MixinPlayerControllerMP",
+    "mc.MixinWorldClient",
+    "mc.MixinSoundHandler"
   ],
   "server": []
 }

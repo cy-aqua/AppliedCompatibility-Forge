@@ -25,6 +25,8 @@ public class AppCompatLoadingPlugin implements IFMLLoadingPlugin, IEarlyMixinLoa
     static final String GTCEU_MIXIN_CONFIG = "appcompat.gtceu.mixin.json";
     static final String YMA_CLASS_VERSION_TRANSFORMER =
         "github.formlessdragon.appcompat.asm.YmAdditionsClassVersionTransformer";
+    static final String OBJECT_HOLDER_ANNOTATION_TRANSFORMER =
+        "github.formlessdragon.appcompat.asm.ObjectHolderAnnotationTransformer";
 
     @Override
     public List<String> getMixinConfigs() {
@@ -33,7 +35,10 @@ public class AppCompatLoadingPlugin implements IFMLLoadingPlugin, IEarlyMixinLoa
 
     @Override
     public @Nullable String[] getASMTransformerClass() {
-        return new String[] { YMA_CLASS_VERSION_TRANSFORMER };
+        return new String[] {
+            YMA_CLASS_VERSION_TRANSFORMER,
+            OBJECT_HOLDER_ANNOTATION_TRANSFORMER
+        };
     }
 
     @Override
