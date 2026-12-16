@@ -1,0 +1,13 @@
+{
+  "required": false,
+  "minVersion": "0.8",
+  "package": "github.formlessdragon.appcompat.mixin.scalingguis",
+  "plugin": "github.formlessdragon.appcompat.mixin.scalingguis.ScalingGuisMixinPlugin",
+  "compatibilityLevel": "JAVA_21",
+  "mixins": [],
+  "client": [
+    "MixinScalingGuisClientEventHandler"
+  ],
+  "server": [],
+  "setSourceFile": true
+}
