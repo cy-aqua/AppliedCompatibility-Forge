@@ -705,6 +705,12 @@ sourceSets {
         compileClasspath += sourceSets.main.output + sourceSets.main.compileClasspath + configurations.testCompileClasspath
         runtimeClasspath += output + sourceSets.main.output + sourceSets.main.compileClasspath + configurations.testRuntimeClasspath
     }
+    tinyTntRegression {
+        java.srcDir 'src/test/java'
+        java.include 'github/formlessdragon/appcompat/asm/LegacyTinyTntCompatTest.java'
+        compileClasspath += sourceSets.main.output + sourceSets.main.compileClasspath + configurations.testCompileClasspath
+        runtimeClasspath += output + sourceSets.main.output + sourceSets.main.compileClasspath + configurations.testRuntimeClasspath
+    }
 }
 def verifyFluidRegressionSources = tasks.register('verifyFluidRegressionSources') {
     dependsOn(generateTagsSource)
@@ -742,6 +748,7 @@ tasks.named('compileRenderlibRegressionJava').configure { dependsOn(syncDevResou
 tasks.named('compileImeRegressionJava').configure { dependsOn(syncDevResourcesToClasses, syncDevClassesToResources) }
 tasks.named('compileLegacyHolderJava').configure { dependsOn(syncDevResourcesToClasses, syncDevClassesToResources) }
 tasks.named('compileScalingGuisRegressionJava').configure { dependsOn(syncDevResourcesToClasses, syncDevClassesToResources) }
+tasks.named('compileTinyTntRegressionJava').configure { dependsOn(syncDevResourcesToClasses, syncDevClassesToResources) }
 
 tasks.register('patternRegressionTest', Test) {
     group = 'verification'
@@ -821,6 +828,17 @@ tasks.register('scalingGuisRegressionTest', Test) {
     testLogging { exceptionFormat = 'full' }
 }
 
+tasks.register('tinyTntRegressionTest', Test) {
+    group = 'verification'
+    description = 'Runs the isolated BlockTinyTNT bridge and GTLiteCore FlintAndSteelToolBehavior transformer regression tests.'
+    dependsOn tasks.named('tinyTntRegressionClasses'), verifyNoJavaStreams
+    testClassesDirs = sourceSets.tinyTntRegression.output.classesDirs
+    classpath = sourceSets.tinyTntRegression.runtimeClasspath
+    useJUnitPlatform()
+    javaLauncher.set(javaToolchains.launcherFor { languageVersion = JavaLanguageVersion.of(25) })
+    testLogging { exceptionFormat = 'full' }
+}
+
 // Inspect the production reobfuscated archive, never only the named development classes.
 tasks.register('verifyProductionBootstrap') {
     group = 'verification'
@@ -876,6 +894,8 @@ tasks.register('verifyProductionBootstrap') {
                         def lateLoader = loader.loadClass(lateLoaderEntry).getDeclaredConstructor().newInstance()
                         lateLoader.getMixinConfigs().each { name -> verifyMixinConfig(name) }
                     }
+                    assert zip.getEntry('appeng/block/misc/BlockTinyTNT.class') != null :
+                        'Production jar lost legacy bridge class appeng/block/misc/BlockTinyTNT'
                     def entries = zip.entries()
                     while (entries.hasMoreElements()) {
                         def entryName = entries.nextElement().name
@@ -892,6 +912,8 @@ tasks.register('verifyProductionBootstrap') {
                             'Production jar must not bundle ScalingGUIs classes: ' + entryName
                         assert !entryName.startsWith('dev/obscuria/tooltips/') :
                             'Production jar must not bundle Obscure Tooltips classes: ' + entryName
+                        assert !entryName.startsWith('gregtechlite/') :
+                            'Production jar must not bundle GTLiteCore classes: ' + entryName
                     }
                 } finally { loader.close() }
             }
