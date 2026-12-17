@@ -46,6 +46,19 @@ public final class GtWorkbenchRuntimeBridge {
     }
 
     /**
+     * Dedicated-server-safe enabled check for {@link ModularSlot}.
+     * <p>
+     * Invokes {@code ModularSlot.func_111238_b()} directly on {@link ModularSlot} (which is NOT
+     * {@code @SideOnly(Side.CLIENT)}), matching GregTech #2901's own {@code CraftingSlotSH}
+     * bytecode. Never resolves against {@code net.minecraft.inventory.Slot.isEnabled()} /
+     * {@code func_111238_b}, which is {@code @SideOnly(Side.CLIENT)} and stripped by FML on
+     * dedicated servers.
+     */
+    public static boolean isSlotEnabled(@Nullable final ModularSlot slot) {
+        return slot != null && slot.func_111238_b();
+    }
+
+    /**
      * Collects all shift-transferable {@link ModularSlot}s from {@code slotGroups} sorted by
      * {@link SlotGroup#getShiftClickPriority()} ascending, then moves {@code player_inventory}
      * slots ahead of workbench/tool/connected slots (H10).

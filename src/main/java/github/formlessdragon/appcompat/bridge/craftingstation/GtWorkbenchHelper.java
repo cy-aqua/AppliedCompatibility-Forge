@@ -26,6 +26,7 @@ import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Predicate;
 
 /**
  * Core pure-Java crafting, container-item, slot-transfer, and interaction-bounds helpers for
@@ -696,8 +697,25 @@ public final class GtWorkbenchHelper {
     /**
      * Fixes C5 & H8: simulates whether the ENTIRE {@code stack} can fit across the given slots,
      * respecting {@code Math.min(slot.getSlotStackLimit(), stack.getMaxStackSize())} on every slot.
+     * <p>
+     * Never invokes {@code net.minecraft.inventory.Slot.isEnabled()} ({@code func_111238_b}), which
+     * is {@code @SideOnly(Side.CLIENT)} and stripped on dedicated servers.
      */
     public static boolean canFitEntireStack(final List<? extends Slot> slots, final ItemStack stack) {
+        return canFitEntireStack(slots, stack, null);
+    }
+
+    /**
+     * Fixes C5 & H8: simulates whether the ENTIRE {@code stack} can fit across the given slots,
+     * checking optional {@code isSlotEnabled} (e.g. {@code GtWorkbenchRuntimeBridge::isSlotEnabled}
+     * via {@code ModularSlot.func_111238_b()}) without ever referencing client-only
+     * {@code net.minecraft.inventory.Slot.isEnabled()}.
+     */
+    public static <S extends Slot> boolean canFitEntireStack(
+        final List<S> slots,
+        final ItemStack stack,
+        @Nullable final Predicate<? super S> isSlotEnabled
+    ) {
         if (slots == null || stack == null || stack.isEmpty()) {
             return false;
         }
@@ -706,8 +724,8 @@ public final class GtWorkbenchHelper {
 
         // Pass 1: partial matching stacks
         for (int i = 0; i < slots.size() && remaining > 0; i++) {
-            final Slot slot = slots.get(i);
-            if (slot == null || !slot.isEnabled() || !slot.isItemValid(stack)) {
+            final S slot = slots.get(i);
+            if (slot == null || (isSlotEnabled != null && !isSlotEnabled.test(slot)) || !slot.isItemValid(stack)) {
                 continue;
             }
             final ItemStack existing = slot.getStack();
@@ -722,8 +740,8 @@ public final class GtWorkbenchHelper {
 
         // Pass 2: empty slots
         for (int i = 0; i < slots.size() && remaining > 0; i++) {
-            final Slot slot = slots.get(i);
-            if (slot == null || !slot.isEnabled() || !slot.isItemValid(stack)) {
+            final S slot = slots.get(i);
+            if (slot == null || (isSlotEnabled != null && !isSlotEnabled.test(slot)) || !slot.isItemValid(stack)) {
                 continue;
             }
             if (slot.getStack().isEmpty()) {
@@ -750,17 +768,33 @@ public final class GtWorkbenchHelper {
         final ItemStack fromStack,
         @Nullable final EntityPlayer player
     ) {
+        return insertStackIntoSlots(slots, fromStack, player, null);
+    }
+
+    /**
+     * Fixes C5 & H8: inserts {@code fromStack} into enabled {@code slots} respecting
+     * {@code Math.min(slot.getSlotStackLimit(), fromStack.getMaxStackSize())} without ever
+     * invoking client-only {@code net.minecraft.inventory.Slot.isEnabled()}.
+     *
+     * @return {@code true} if the entire stack was inserted into {@code slots}.
+     */
+    public static <S extends Slot> boolean insertStackIntoSlots(
+        final List<S> slots,
+        final ItemStack fromStack,
+        @Nullable final EntityPlayer player,
+        @Nullable final Predicate<? super S> isSlotEnabled
+    ) {
         if (fromStack == null || fromStack.isEmpty()) {
             return true;
         }
         final int itemMax = fromStack.getMaxStackSize();
-        final List<Slot> emptySlots = new ArrayList<>();
+        final List<S> emptySlots = new ArrayList<>();
 
         if (slots != null) {
             // Pass 1: merge into existing matching stacks
             for (int i = 0; i < slots.size() && !fromStack.isEmpty(); i++) {
-                final Slot slot = slots.get(i);
-                if (slot == null || !slot.isEnabled() || !slot.isItemValid(fromStack)) {
+                final S slot = slots.get(i);
+                if (slot == null || (isSlotEnabled != null && !isSlotEnabled.test(slot)) || !slot.isItemValid(fromStack)) {
                     continue;
                 }
                 final ItemStack existing = slot.getStack();
@@ -783,7 +817,7 @@ public final class GtWorkbenchHelper {
 
             // Pass 2: place into empty slots using Math.min (fixes H8 Math.max bug!)
             for (int i = 0; i < emptySlots.size() && !fromStack.isEmpty(); i++) {
-                final Slot slot = emptySlots.get(i);
+                final S slot = emptySlots.get(i);
                 final int limit = Math.min(slot.getSlotStackLimit(), itemMax);
                 if (limit <= 0) {
                     continue;

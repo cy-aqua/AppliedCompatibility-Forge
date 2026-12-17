@@ -42,25 +42,35 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.objectweb.asm.ClassReader;
+import org.objectweb.asm.Handle;
 import org.objectweb.asm.Opcodes;
 import org.objectweb.asm.tree.AbstractInsnNode;
+import org.objectweb.asm.tree.AnnotationNode;
 import org.objectweb.asm.tree.ClassNode;
 import org.objectweb.asm.tree.FieldInsnNode;
 import org.objectweb.asm.tree.FieldNode;
+import org.objectweb.asm.tree.InvokeDynamicInsnNode;
 import org.objectweb.asm.tree.MethodInsnNode;
 import org.objectweb.asm.tree.MethodNode;
 import org.objectweb.asm.tree.TypeInsnNode;
 
 import javax.annotation.Nonnull;
 import javax.annotation.Nullable;
+import java.io.File;
+import java.io.FileInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
+import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.Enumeration;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
+import java.util.jar.JarEntry;
+import java.util.jar.JarFile;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -420,15 +430,15 @@ class CraftingStationRegressionTest {
         final ItemStackHandler connectedHandler = new ItemStackHandler(9);
         final SlotGroup connectedGroup = new SlotGroup("connected_inventory", 8, 100, true);
         panelSyncManager.registerSlotGroup(connectedGroup);
+        final List<ModularSlot> connectedSlots = new ArrayList<>(9);
         for (int i = 0; i < 9; i++) {
-            final ModularSlot connectedSlot = new ModularSlot(connectedHandler, i) {
-                @Override
-                public boolean isEnabled() {
-                    return false; // Mirrors SRG ModularSlot.func_111238_b() while Page 1 is hidden on Page 0
-                }
-            }.slotGroup(connectedGroup);
+            final ModularSlot connectedSlot = new ModularSlot(connectedHandler, i).slotGroup(connectedGroup);
             connectedSlot.setEnabled(false); // Page 1 disabled while Crafting tab (Page 0) is active
+            connectedSlots.add(connectedSlot);
         }
+        assertFalse(GtWorkbenchRuntimeBridge.isSlotEnabled(null));
+        assertFalse(GtWorkbenchRuntimeBridge.isSlotEnabled(connectedSlots.get(0)),
+            "Disabled ModularSlot must report isSlotEnabled == false via ModularSlot.func_111238_b()");
 
         // ModularUI's bindPlayerInventory registers PlayerSlotGroup with 0 slots initially because
         // player:0..35 ItemSlotSH.init() runs AFTER CraftingSlotSH.init().
@@ -442,9 +452,27 @@ class CraftingStationRegressionTest {
 
         assertEquals(36, shiftClickSlots.size(), "At init time only 9 tool + 18 internal + 9 connected slots exist");
         assertFalse(
-            GtWorkbenchHelper.canFitEntireStack(shiftClickSlots, new ItemStack(treatedPlankItem, 4)),
+            GtWorkbenchHelper.canFitEntireStack(
+                shiftClickSlots,
+                new ItemStack(treatedPlankItem, 4),
+                GtWorkbenchRuntimeBridge::isSlotEnabled
+            ),
             "Before late-bound player slots attach, full internal_slots + disabled connected slots cannot fit output"
         );
+
+        // Verify disabled ModularSlots are also skipped by insertStackIntoSlots even when empty.
+        final ItemStack disabledTargetCheck = new ItemStack(treatedPlankItem, 4);
+        assertFalse(
+            GtWorkbenchHelper.insertStackIntoSlots(
+                connectedSlots,
+                disabledTargetCheck,
+                null,
+                GtWorkbenchRuntimeBridge::isSlotEnabled
+            ),
+            "Disabled ModularSlots must never accept shift-clicked output"
+        );
+        assertEquals(4, disabledTargetCheck.getCount());
+        assertTrue(connectedHandler.getStackInSlot(0).isEmpty());
 
         // Now simulate player:0..35 ItemSlotSH.init -> ModularContainer.registerSlot resolving "player_inventory".
         final PlayerMainInvWrapper playerInvWrapper = new PlayerMainInvWrapper(player.inventory);
@@ -455,6 +483,8 @@ class CraftingStationRegressionTest {
             slot.slotGroup(playerGroup);
             latePlayerSlots.add(slot);
         }
+        assertTrue(GtWorkbenchRuntimeBridge.isSlotEnabled(latePlayerSlots.get(0)),
+            "Enabled player ModularSlot must report isSlotEnabled == true");
 
         // 1. Open listener refreshes shiftClickSlots with all 36 player_inventory slots placed FIRST.
         panelSyncManager.onOpen();
@@ -477,7 +507,7 @@ class CraftingStationRegressionTest {
         final IRecipe bulkRecipe = new SimpleFourOutputRecipe(plankItem, treatedPlankItem);
 
         final ItemStack preview = bulkRecipe.getCraftingResult(ghost);
-        assertTrue(GtWorkbenchHelper.canFitEntireStack(shiftClickSlots, preview));
+        assertTrue(GtWorkbenchHelper.canFitEntireStack(shiftClickSlots, preview, GtWorkbenchRuntimeBridge::isSlotEnabled));
 
         final ItemStack firstCrafted = GtWorkbenchHelper.executeCraft(bulkRecipe, ghost, world, internalHandler, player, null);
         assertEquals(4, firstCrafted.getCount());
@@ -491,7 +521,7 @@ class CraftingStationRegressionTest {
             }
             final ItemStack projected = accumulated.copy();
             projected.grow(nextPreview.getCount());
-            if (!GtWorkbenchHelper.canFitEntireStack(shiftClickSlots, projected)) {
+            if (!GtWorkbenchHelper.canFitEntireStack(shiftClickSlots, projected, GtWorkbenchRuntimeBridge::isSlotEnabled)) {
                 break;
             }
             final ItemStack nextCrafted = GtWorkbenchHelper.executeCraft(bulkRecipe, ghost, world, internalHandler, player, null);
@@ -502,7 +532,7 @@ class CraftingStationRegressionTest {
         }
 
         assertEquals(64, accumulated.getCount(), "Bulk shift-click must accumulate a full stack of 64");
-        assertTrue(GtWorkbenchHelper.insertStackIntoSlots(shiftClickSlots, accumulated, player));
+        assertTrue(GtWorkbenchHelper.insertStackIntoSlots(shiftClickSlots, accumulated, player, GtWorkbenchRuntimeBridge::isSlotEnabled));
         assertTrue(accumulated.isEmpty());
         assertEquals(48, internalHandler.getStackInSlot(0).getCount(), "16 planks consumed from internal storage");
         assertEquals(treatedPlankItem, player.inventory.mainInventory.get(0).getItem());
@@ -932,9 +962,188 @@ class CraftingStationRegressionTest {
         assertEquals(1, dirtyCount[0], "CS-H1 dirty-marking handler must invoke tile.markDirty() on contents change");
     }
 
+    @Test
+    void dedicatedServerBytecodeGuardForbidsClientOnlySlotMethods() throws Exception {
+        // Dynamically collect every @SideOnly(Side.CLIENT) method declared on net.minecraft.inventory.Slot,
+        // plus both MCP and SRG names of all known client-only Slot methods.
+        final Set<String> forbiddenSlotMethods = new LinkedHashSet<>();
+        forbiddenSlotMethods.add("isEnabled");
+        forbiddenSlotMethods.add("func_111238_b");
+        forbiddenSlotMethods.add("getSlotTexture");
+        forbiddenSlotMethods.add("func_178171_c");
+        forbiddenSlotMethods.add("getBackgroundLocation");
+        forbiddenSlotMethods.add("setBackgroundLocation");
+        forbiddenSlotMethods.add("getBackgroundSprite");
+        forbiddenSlotMethods.add("getBackgroundMap");
+        forbiddenSlotMethods.add("setBackgroundName");
+
+        final ClassNode slotClassNode = readClassNode("net/minecraft/inventory/Slot");
+        for (int i = 0; i < slotClassNode.methods.size(); i++) {
+            final MethodNode m = slotClassNode.methods.get(i);
+            if (isAnnotatedSideOnlyClient(m.visibleAnnotations) || isAnnotatedSideOnlyClient(m.invisibleAnnotations)) {
+                forbiddenSlotMethods.add(m.name);
+            }
+        }
+        assertTrue(forbiddenSlotMethods.contains("isEnabled"), "Expected Slot.isEnabled to be detected as @SideOnly(CLIENT)");
+
+        // Discover all compiled classes (including inner classes) under bridge.craftingstation,
+        // mixin.gtworkbench, and server-side mixin.craftingstation.
+        final List<ClassNode> auditedClasses = loadProductionClassesInPrefixes(new String[] {
+            "github/formlessdragon/appcompat/bridge/craftingstation/",
+            "github/formlessdragon/appcompat/mixin/gtworkbench/",
+            "github/formlessdragon/appcompat/mixin/craftingstation/"
+        });
+        assertTrue(auditedClasses.size() >= 15, "Expected >= 15 craftingstation/gtworkbench classes, found " + auditedClasses.size());
+
+        final List<String> violations = new ArrayList<>();
+        boolean sawModularSlotFunc111238b = false;
+        int predicateCanFitCalls = 0;
+        int predicateInsertCalls = 0;
+
+        for (int c = 0; c < auditedClasses.size(); c++) {
+            final ClassNode cn = auditedClasses.get(c);
+            if ("github/formlessdragon/appcompat/mixin/craftingstation/MixinCraftingStationScreen".equals(cn.name)) {
+                continue; // Client-only screen mixin
+            }
+            for (int mIdx = 0; mIdx < cn.methods.size(); mIdx++) {
+                final MethodNode mn = cn.methods.get(mIdx);
+                if (mn.instructions == null) {
+                    continue;
+                }
+                for (AbstractInsnNode insn = mn.instructions.getFirst(); insn != null; insn = insn.getNext()) {
+                    if (insn instanceof MethodInsnNode min) {
+                        if ("net/minecraft/inventory/Slot".equals(min.owner) && forbiddenSlotMethods.contains(min.name)) {
+                            violations.add(cn.name + "." + mn.name + mn.desc + " invokes client-only " + min.owner + "." + min.name + min.desc);
+                        }
+                        if ("github/formlessdragon/appcompat/bridge/craftingstation/GtWorkbenchRuntimeBridge".equals(cn.name)
+                            && "isSlotEnabled".equals(mn.name)
+                            && "com/cleanroommc/modularui/widgets/slot/ModularSlot".equals(min.owner)
+                            && "func_111238_b".equals(min.name)
+                            && "()Z".equals(min.desc)) {
+                            sawModularSlotFunc111238b = true;
+                        }
+                        if ("github/formlessdragon/appcompat/mixin/gtworkbench/MixinCraftingOutputSlotSH".equals(cn.name)
+                            && "github/formlessdragon/appcompat/bridge/craftingstation/GtWorkbenchHelper".equals(min.owner)) {
+                            if ("canFitEntireStack".equals(min.name)) {
+                                assertTrue(min.desc.contains("Ljava/util/function/Predicate;"),
+                                    "MixinCraftingOutputSlotSH must pass isSlotEnabled predicate to canFitEntireStack: " + min.desc);
+                                predicateCanFitCalls++;
+                            } else if ("insertStackIntoSlots".equals(min.name)) {
+                                assertTrue(min.desc.contains("Ljava/util/function/Predicate;"),
+                                    "MixinCraftingOutputSlotSH must pass isSlotEnabled predicate to insertStackIntoSlots: " + min.desc);
+                                predicateInsertCalls++;
+                            }
+                        }
+                    } else if (insn instanceof InvokeDynamicInsnNode indy && indy.bsmArgs != null) {
+                        for (int b = 0; b < indy.bsmArgs.length; b++) {
+                            if (indy.bsmArgs[b] instanceof Handle h
+                                && "net/minecraft/inventory/Slot".equals(h.getOwner())
+                                && forbiddenSlotMethods.contains(h.getName())) {
+                                violations.add(cn.name + "." + mn.name + mn.desc + " indy handle targets client-only " + h.getOwner() + "." + h.getName() + h.getDesc());
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        assertTrue(
+            violations.isEmpty(),
+            "Dedicated-server bytecode guard found forbidden @SideOnly(CLIENT) Slot invocations:\n  - "
+                + String.join("\n  - ", violations)
+        );
+        assertTrue(sawModularSlotFunc111238b,
+            "GtWorkbenchRuntimeBridge.isSlotEnabled must invoke ModularSlot.func_111238_b()Z directly on ModularSlot");
+        assertTrue(predicateCanFitCalls >= 3,
+            "MixinCraftingOutputSlotSH must call predicate-aware canFitEntireStack in quickTransfer and readOnServer (found " + predicateCanFitCalls + ")");
+        assertTrue(predicateInsertCalls >= 4,
+            "MixinCraftingOutputSlotSH must call predicate-aware insertStackIntoSlots in quickTransfer and readOnServer (found " + predicateInsertCalls + ")");
+    }
+
     // =========================================================================
     // Helper bytecode & test-double utilities
     // =========================================================================
+
+    private static boolean isAnnotatedSideOnlyClient(@Nullable final List<AnnotationNode> annotations) {
+        if (annotations == null) {
+            return false;
+        }
+        for (int i = 0; i < annotations.size(); i++) {
+            final AnnotationNode ann = annotations.get(i);
+            if (!"Lnet/minecraftforge/fml/relauncher/SideOnly;".equals(ann.desc) || ann.values == null) {
+                continue;
+            }
+            for (int v = 0; v + 1 < ann.values.size(); v += 2) {
+                if ("value".equals(ann.values.get(v)) && ann.values.get(v + 1) instanceof String[] enumVal
+                    && enumVal.length == 2 && "CLIENT".equals(enumVal[1])) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    private static List<ClassNode> loadProductionClassesInPrefixes(final String[] prefixes) throws Exception {
+        final URL location = GtWorkbenchHelper.class.getProtectionDomain().getCodeSource().getLocation();
+        assertNotNull(location, "Could not locate GtWorkbenchHelper code source");
+        final File root = new File(location.toURI());
+        final List<ClassNode> result = new ArrayList<>();
+        if (root.isDirectory()) {
+            collectClassesFromDir(root, "", prefixes, result);
+        } else {
+            try (JarFile jf = new JarFile(root)) {
+                final Enumeration<JarEntry> entries = jf.entries();
+                while (entries.hasMoreElements()) {
+                    final JarEntry entry = entries.nextElement();
+                    final String name = entry.getName();
+                    if (name.endsWith(".class") && matchesAnyPrefix(name, prefixes)) {
+                        try (InputStream in = jf.getInputStream(entry)) {
+                            final ClassReader reader = new ClassReader(in);
+                            final ClassNode cn = new ClassNode(Opcodes.ASM9);
+                            reader.accept(cn, 0);
+                            result.add(cn);
+                        }
+                    }
+                }
+            }
+        }
+        return result;
+    }
+
+    private static void collectClassesFromDir(
+        final File dir,
+        final String relPrefix,
+        final String[] prefixes,
+        final List<ClassNode> out
+    ) throws IOException {
+        final File[] children = dir.listFiles();
+        if (children == null) {
+            return;
+        }
+        for (int i = 0; i < children.length; i++) {
+            final File child = children[i];
+            final String relName = relPrefix.isEmpty() ? child.getName() : relPrefix + "/" + child.getName();
+            if (child.isDirectory()) {
+                collectClassesFromDir(child, relName, prefixes, out);
+            } else if (relName.endsWith(".class") && matchesAnyPrefix(relName, prefixes)) {
+                try (InputStream in = new FileInputStream(child)) {
+                    final ClassReader reader = new ClassReader(in);
+                    final ClassNode cn = new ClassNode(Opcodes.ASM9);
+                    reader.accept(cn, 0);
+                    out.add(cn);
+                }
+            }
+        }
+    }
+
+    private static boolean matchesAnyPrefix(final String name, final String[] prefixes) {
+        for (int i = 0; i < prefixes.length; i++) {
+            if (name.startsWith(prefixes[i])) {
+                return true;
+            }
+        }
+        return false;
+    }
 
     private static ClassNode readClassNode(final String internalName) throws IOException {
         final String resource = internalName + ".class";

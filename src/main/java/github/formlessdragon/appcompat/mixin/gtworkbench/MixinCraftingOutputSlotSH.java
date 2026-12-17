@@ -150,12 +150,21 @@ public abstract class MixinCraftingOutputSlotSH extends SyncHandler {
             GtWorkbenchRuntimeBridge.refreshShiftClickSlots(this.getSyncManager(), this.shiftClickSlots);
         }
         if (simulate) {
-            cir.setReturnValue(GtWorkbenchHelper.canFitEntireStack(this.shiftClickSlots, fromStack));
+            cir.setReturnValue(GtWorkbenchHelper.canFitEntireStack(
+                this.shiftClickSlots,
+                fromStack,
+                GtWorkbenchRuntimeBridge::isSlotEnabled
+            ));
         } else {
             final EntityPlayer player = this.isValid() && this.getSyncManager() != null
                 ? this.getSyncManager().getPlayer()
                 : null;
-            cir.setReturnValue(GtWorkbenchHelper.insertStackIntoSlots(this.shiftClickSlots, fromStack, player));
+            cir.setReturnValue(GtWorkbenchHelper.insertStackIntoSlots(
+                this.shiftClickSlots,
+                fromStack,
+                player,
+                GtWorkbenchRuntimeBridge::isSlotEnabled
+            ));
         }
     }
 
@@ -224,7 +233,11 @@ public abstract class MixinCraftingOutputSlotSH extends SyncHandler {
             final RecipeLogicBridge logicBridge = (RecipeLogicBridge) (Object) this.recipeLogic;
 
             if (data.shift) {
-                if (!GtWorkbenchHelper.canFitEntireStack(this.shiftClickSlots, previewOutput)) {
+                if (!GtWorkbenchHelper.canFitEntireStack(
+                    this.shiftClickSlots,
+                    previewOutput,
+                    GtWorkbenchRuntimeBridge::isSlotEnabled
+                )) {
                     ci.cancel();
                     return;
                 }
@@ -250,7 +263,11 @@ public abstract class MixinCraftingOutputSlotSH extends SyncHandler {
                     }
                     final ItemStack projected = accumulated.copy();
                     projected.grow(nextPreview.getCount());
-                    if (!GtWorkbenchHelper.canFitEntireStack(this.shiftClickSlots, projected)) {
+                    if (!GtWorkbenchHelper.canFitEntireStack(
+                        this.shiftClickSlots,
+                        projected,
+                        GtWorkbenchRuntimeBridge::isSlotEnabled
+                    )) {
                         break;
                     }
                     final ItemStack nextCrafted = logicBridge.appcompat$performRecipeAndGetOutput(player);
@@ -262,12 +279,22 @@ public abstract class MixinCraftingOutputSlotSH extends SyncHandler {
                         this.appcompat$fireCraftHooks(nextCrafted, player);
                     } else {
                         this.appcompat$fireCraftHooks(nextCrafted, player);
-                        GtWorkbenchHelper.insertStackIntoSlots(this.shiftClickSlots, nextCrafted.copy(), player);
+                        GtWorkbenchHelper.insertStackIntoSlots(
+                            this.shiftClickSlots,
+                            nextCrafted.copy(),
+                            player,
+                            GtWorkbenchRuntimeBridge::isSlotEnabled
+                        );
                         break;
                     }
                 }
 
-                GtWorkbenchHelper.insertStackIntoSlots(this.shiftClickSlots, accumulated, player);
+                GtWorkbenchHelper.insertStackIntoSlots(
+                    this.shiftClickSlots,
+                    accumulated,
+                    player,
+                    GtWorkbenchRuntimeBridge::isSlotEnabled
+                );
             } else {
                 final ItemStack currentCursor = player.inventory.getItemStack();
                 if (!GtWorkbenchHelper.canTakeOutputToCursor(currentCursor, previewOutput)) {
@@ -284,7 +311,12 @@ public abstract class MixinCraftingOutputSlotSH extends SyncHandler {
                 if (GtWorkbenchHelper.canTakeOutputToCursor(player.inventory.getItemStack(), crafted)) {
                     GtWorkbenchHelper.applyServerCursorResult(player, crafted);
                 } else {
-                    GtWorkbenchHelper.insertStackIntoSlots(this.shiftClickSlots, crafted.copy(), player);
+                    GtWorkbenchHelper.insertStackIntoSlots(
+                        this.shiftClickSlots,
+                        crafted.copy(),
+                        player,
+                        GtWorkbenchRuntimeBridge::isSlotEnabled
+                    );
                 }
             }
         } finally {
