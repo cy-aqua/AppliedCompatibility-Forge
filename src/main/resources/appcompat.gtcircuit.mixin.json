@@ -1,0 +1,13 @@
+{
+  "required": false,
+  "minVersion": "0.8",
+  "package": "github.formlessdragon.appcompat.mixin.gtcircuit",
+  "plugin": "github.formlessdragon.appcompat.mixin.gtcircuit.GtCircuitMixinPlugin",
+  "compatibilityLevel": "JAVA_21",
+  "mixins": [
+    "MixinIntCircuitBehaviour"
+  ],
+  "client": [],
+  "server": [],
+  "setSourceFile": true
+}
