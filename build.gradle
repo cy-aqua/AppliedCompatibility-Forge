@@ -733,6 +733,7 @@ sourceSets {
     gtCircuitRegression {
         java.srcDir 'src/test/java'
         java.include 'github/formlessdragon/appcompat/bridge/gtcircuit/GtIntCircuitRegressionTest.java'
+        java.include 'github/formlessdragon/appcompat/bridge/gtcircuit/GtGhostCircuitSelectorRegressionTest.java'
         compileClasspath += sourceSets.main.output + sourceSets.main.compileClasspath + configurations.testCompileClasspath
         runtimeClasspath += output + sourceSets.main.output + sourceSets.main.compileClasspath + configurations.testRuntimeClasspath
     }

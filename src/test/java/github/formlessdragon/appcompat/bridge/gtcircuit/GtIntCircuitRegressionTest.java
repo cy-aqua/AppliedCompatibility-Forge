@@ -380,7 +380,11 @@ class GtIntCircuitRegressionTest {
             final JsonArray mixins = obj.getAsJsonArray("mixins");
             assertEquals(1, mixins.size());
             assertEquals("MixinIntCircuitBehaviour", mixins.get(0).getAsString());
-            assertEquals(0, obj.getAsJsonArray("client").size(), "Dual-side fix must live in mixins, not client");
+            final JsonArray clientMixins = obj.getAsJsonArray("client");
+            assertEquals(2, clientMixins.size(), "Client-only ghost circuit selector mixins must live in client");
+            assertEquals("MixinGhostCircuitSlotWidget", clientMixins.get(0).getAsString());
+            assertEquals("MixinModularUIGui", clientMixins.get(1).getAsString());
+            assertEquals(0, obj.getAsJsonArray("server").size(), "No server-only mixins expected");
         }
     }
 
