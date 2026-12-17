@@ -712,7 +712,7 @@ public final class GtWorkbenchHelper {
             }
             final ItemStack existing = slot.getStack();
             if (!existing.isEmpty() && ItemHandlerHelper.canItemStacksStack(stack, existing)) {
-                final int limit = Math.min(slot.getItemStackLimit(stack), itemMax);
+                final int limit = Math.min(slot.getSlotStackLimit(), itemMax);
                 final int free = limit - existing.getCount();
                 if (free > 0) {
                     remaining -= free;
@@ -727,7 +727,7 @@ public final class GtWorkbenchHelper {
                 continue;
             }
             if (slot.getStack().isEmpty()) {
-                final int limit = Math.min(slot.getItemStackLimit(stack), itemMax);
+                final int limit = Math.min(slot.getSlotStackLimit(), itemMax);
                 if (limit > 0) {
                     remaining -= limit;
                 }
@@ -739,7 +739,7 @@ public final class GtWorkbenchHelper {
 
     /**
      * Fixes C5 & H8: inserts {@code fromStack} into {@code slots} respecting
-     * {@code Math.min(slot.getItemStackLimit(fromStack), fromStack.getMaxStackSize())}, and if any
+     * {@code Math.min(slot.getSlotStackLimit(), fromStack.getMaxStackSize())}, and if any
      * unexpected remainder still exists, gives it to {@code player} or drops it at their feet so
      * crafted items are NEVER voided.
      *
@@ -769,7 +769,7 @@ public final class GtWorkbenchHelper {
                     continue;
                 }
                 if (ItemHandlerHelper.canItemStacksStack(fromStack, existing)) {
-                    final int limit = Math.min(slot.getItemStackLimit(fromStack), itemMax);
+                    final int limit = Math.min(slot.getSlotStackLimit(), itemMax);
                     final int free = limit - existing.getCount();
                     if (free > 0) {
                         final int toMove = Math.min(free, fromStack.getCount());
@@ -784,7 +784,7 @@ public final class GtWorkbenchHelper {
             // Pass 2: place into empty slots using Math.min (fixes H8 Math.max bug!)
             for (int i = 0; i < emptySlots.size() && !fromStack.isEmpty(); i++) {
                 final Slot slot = emptySlots.get(i);
-                final int limit = Math.min(slot.getItemStackLimit(fromStack), itemMax);
+                final int limit = Math.min(slot.getSlotStackLimit(), itemMax);
                 if (limit <= 0) {
                     continue;
                 }

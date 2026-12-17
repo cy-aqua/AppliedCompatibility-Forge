@@ -1,5 +1,10 @@
 package github.formlessdragon.appcompat.bridge.craftingstation;
 
+import com.cleanroommc.modularui.value.sync.ModularSyncManager;
+import com.cleanroommc.modularui.value.sync.PanelSyncManager;
+import com.cleanroommc.modularui.widgets.slot.ModularSlot;
+import com.cleanroommc.modularui.widgets.slot.PlayerSlotGroup;
+import com.cleanroommc.modularui.widgets.slot.SlotGroup;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
@@ -32,6 +37,7 @@ import net.minecraft.world.storage.SaveHandlerMP;
 import net.minecraft.world.storage.WorldInfo;
 import net.minecraftforge.items.IItemHandler;
 import net.minecraftforge.items.ItemStackHandler;
+import net.minecraftforge.items.wrapper.PlayerMainInvWrapper;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
@@ -346,6 +352,161 @@ class CraftingStationRegressionTest {
         );
         assertSame(playerSlot, reordered.get(0));
         assertSame(toolSlot, reordered.get(1));
+
+        // Slot stack limit check must use getSlotStackLimit() directly without invoking getItemStackLimit(ItemStack).
+        final InventoryBasic noChurnInv = new InventoryBasic("noChurn", false, 1);
+        final Slot noChurnSlot = new Slot(noChurnInv, 0, 0, 0) {
+            @Override
+            public int getSlotStackLimit() {
+                return 16;
+            }
+
+            @Override
+            public int getItemStackLimit(final ItemStack stack) {
+                throw new AssertionError("Must use getSlotStackLimit(), not SlotItemHandler.getItemStackLimit(ItemStack)");
+            }
+        };
+        final List<Slot> noChurnSlots = List.of(noChurnSlot);
+        assertTrue(GtWorkbenchHelper.canFitEntireStack(noChurnSlots, new ItemStack(treatedPlankItem, 16)));
+        assertFalse(GtWorkbenchHelper.canFitEntireStack(noChurnSlots, new ItemStack(treatedPlankItem, 17)));
+        assertTrue(GtWorkbenchHelper.insertStackIntoSlots(noChurnSlots, new ItemStack(treatedPlankItem, 16), player));
+        assertEquals(16, noChurnInv.getStackInSlot(0).getCount());
+    }
+
+    @Test
+    void lateBoundPlayerInventorySlotsEnableBulkShiftClickDelivery() {
+        final StubWorld world = new StubWorld(true);
+        final StubPlayer player = new StubPlayer(world, 0.5, 0.5, 0.5);
+
+        final ModularSyncManager modularSyncManager = new ModularSyncManager(false);
+        final PanelSyncManager panelSyncManager = new PanelSyncManager(modularSyncManager, true) {
+            @Override
+            public EntityPlayer getPlayer() {
+                return player;
+            }
+        };
+
+        // Register workbench groups exactly as MetaTileEntityWorkbench.buildUI does:
+        // tool_slots (-120), internal_slots (-100), connected_inventory (100, disabled while on Page 0).
+        final ItemStackHandler toolHandler = new ItemStackHandler(9) {
+            @Override
+            public boolean isItemValid(final int slot, final ItemStack stack) {
+                return false; // Non-tool outputs rejected by tool_slots
+            }
+
+            @Override
+            public ItemStack insertItem(final int slot, final ItemStack stack, final boolean simulate) {
+                return stack; // Forge 1.12.2 ItemStackHandler.insertItem does not delegate to isItemValid
+            }
+        };
+        final SlotGroup toolGroup = new SlotGroup("tool_slots", 9, -120, true);
+        panelSyncManager.registerSlotGroup(toolGroup);
+        for (int i = 0; i < 9; i++) {
+            new ModularSlot(toolHandler, i).filter(s -> false).slotGroup(toolGroup);
+        }
+
+        // Fill all 18 internal_slots (e.g., ingredients stored in workbench) so zero internal space remains.
+        final ItemStackHandler internalHandler = new ItemStackHandler(18);
+        internalHandler.setStackInSlot(0, new ItemStack(plankItem, 64));
+        for (int i = 1; i < 18; i++) {
+            internalHandler.setStackInSlot(i, new ItemStack(unstackableMachineItem, 1));
+        }
+        final SlotGroup internalGroup = new SlotGroup("internal_slots", 9, -100, true);
+        panelSyncManager.registerSlotGroup(internalGroup);
+        for (int i = 0; i < 18; i++) {
+            new ModularSlot(internalHandler, i).slotGroup(internalGroup);
+        }
+
+        final ItemStackHandler connectedHandler = new ItemStackHandler(9);
+        final SlotGroup connectedGroup = new SlotGroup("connected_inventory", 8, 100, true);
+        panelSyncManager.registerSlotGroup(connectedGroup);
+        for (int i = 0; i < 9; i++) {
+            final ModularSlot connectedSlot = new ModularSlot(connectedHandler, i) {
+                @Override
+                public boolean isEnabled() {
+                    return false; // Mirrors SRG ModularSlot.func_111238_b() while Page 1 is hidden on Page 0
+                }
+            }.slotGroup(connectedGroup);
+            connectedSlot.setEnabled(false); // Page 1 disabled while Crafting tab (Page 0) is active
+        }
+
+        // ModularUI's bindPlayerInventory registers PlayerSlotGroup with 0 slots initially because
+        // player:0..35 ItemSlotSH.init() runs AFTER CraftingSlotSH.init().
+        final PlayerSlotGroup playerGroup = new PlayerSlotGroup(GtWorkbenchRuntimeBridge.PLAYER_INVENTORY_GROUP_NAME);
+        panelSyncManager.registerSlotGroup(playerGroup);
+
+        // Simulate CraftingSlotSH.init running BEFORE player:0..35 ItemSlotSH.init.
+        final List<ModularSlot> shiftClickSlots = new ArrayList<>();
+        panelSyncManager.addOpenListener(p -> GtWorkbenchRuntimeBridge.refreshShiftClickSlots(panelSyncManager, shiftClickSlots));
+        GtWorkbenchRuntimeBridge.refreshShiftClickSlots(panelSyncManager, shiftClickSlots);
+
+        assertEquals(36, shiftClickSlots.size(), "At init time only 9 tool + 18 internal + 9 connected slots exist");
+        assertFalse(
+            GtWorkbenchHelper.canFitEntireStack(shiftClickSlots, new ItemStack(treatedPlankItem, 4)),
+            "Before late-bound player slots attach, full internal_slots + disabled connected slots cannot fit output"
+        );
+
+        // Now simulate player:0..35 ItemSlotSH.init -> ModularContainer.registerSlot resolving "player_inventory".
+        final PlayerMainInvWrapper playerInvWrapper = new PlayerMainInvWrapper(player.inventory);
+        final List<ModularSlot> latePlayerSlots = new ArrayList<>(36);
+        for (int i = 0; i < 36; i++) {
+            final ModularSlot slot = new ModularSlot(playerInvWrapper, i)
+                .slotGroup(GtWorkbenchRuntimeBridge.PLAYER_INVENTORY_GROUP_NAME);
+            slot.slotGroup(playerGroup);
+            latePlayerSlots.add(slot);
+        }
+
+        // 1. Open listener refreshes shiftClickSlots with all 36 player_inventory slots placed FIRST.
+        panelSyncManager.onOpen();
+        assertEquals(72, shiftClickSlots.size(), "Refresh after open must include all 36 late-bound player slots");
+        for (int i = 0; i < 36; i++) {
+            assertSame(latePlayerSlots.get(i), shiftClickSlots.get(i), "Player slot " + i + " must precede workbench slots");
+        }
+
+        // 2. Lazy refresh without onOpen() also recovers all 36 player_inventory slots in the same order.
+        final List<ModularSlot> lazySlots = new ArrayList<>();
+        GtWorkbenchRuntimeBridge.refreshShiftClickSlots(panelSyncManager, lazySlots);
+        assertEquals(72, lazySlots.size());
+        assertSame(latePlayerSlots.get(0), lazySlots.get(0));
+
+        // 3. Execute a full 64-item bulk Shift+click loop (1 plank -> 4 treated planks, 16 crafts = 64)
+        // and verify delivery goes straight into player_inventory even while internal_slots is completely full.
+        final ItemStackHandler grid = new ItemStackHandler(9);
+        grid.setStackInSlot(0, new ItemStack(plankItem, 1));
+        final InventoryCrafting ghost = GtWorkbenchHelper.createFullCraftingMatrix(grid);
+        final IRecipe bulkRecipe = new SimpleFourOutputRecipe(plankItem, treatedPlankItem);
+
+        final ItemStack preview = bulkRecipe.getCraftingResult(ghost);
+        assertTrue(GtWorkbenchHelper.canFitEntireStack(shiftClickSlots, preview));
+
+        final ItemStack firstCrafted = GtWorkbenchHelper.executeCraft(bulkRecipe, ghost, world, internalHandler, player, null);
+        assertEquals(4, firstCrafted.getCount());
+        final ItemStack accumulated = firstCrafted.copy();
+
+        int safety = 64;
+        while (safety-- > 0) {
+            final ItemStack nextPreview = bulkRecipe.getCraftingResult(ghost);
+            if (!GtWorkbenchHelper.canStackAdditionalOutput(accumulated, nextPreview)) {
+                break;
+            }
+            final ItemStack projected = accumulated.copy();
+            projected.grow(nextPreview.getCount());
+            if (!GtWorkbenchHelper.canFitEntireStack(shiftClickSlots, projected)) {
+                break;
+            }
+            final ItemStack nextCrafted = GtWorkbenchHelper.executeCraft(bulkRecipe, ghost, world, internalHandler, player, null);
+            if (nextCrafted.isEmpty()) {
+                break;
+            }
+            accumulated.grow(nextCrafted.getCount());
+        }
+
+        assertEquals(64, accumulated.getCount(), "Bulk shift-click must accumulate a full stack of 64");
+        assertTrue(GtWorkbenchHelper.insertStackIntoSlots(shiftClickSlots, accumulated, player));
+        assertTrue(accumulated.isEmpty());
+        assertEquals(48, internalHandler.getStackInSlot(0).getCount(), "16 planks consumed from internal storage");
+        assertEquals(treatedPlankItem, player.inventory.mainInventory.get(0).getItem());
+        assertEquals(64, player.inventory.mainInventory.get(0).getCount(), "Full crafted stack must land in player inventory");
     }
 
     // =========================================================================
@@ -732,7 +893,33 @@ class CraftingStationRegressionTest {
         assertTrue(hasDeterministicOrderRedirect, "C7 InventoryPage deterministic order redirect must exist");
         assertTrue(hasSessionBegin && hasSessionEnd, "C4 per-player session buildUI hooks must exist");
 
-        // 5. CS-H1 non-mixin dirty-marking handler marks tile dirty on slot edits.
+        // 5. Output slot shift-click refresh contract: MixinCraftingOutputSlotSH must register open listener
+        // and delegate lazy refresh to non-mixin GtWorkbenchRuntimeBridge.refreshShiftClickSlots.
+        final ClassNode outputShMixin = readClassNode("github/formlessdragon/appcompat/mixin/gtworkbench/MixinCraftingOutputSlotSH");
+        boolean hasOpenListenerCall = false;
+        int refreshCallSites = 0;
+        for (int i = 0; i < outputShMixin.methods.size(); i++) {
+            final MethodNode m = outputShMixin.methods.get(i);
+            if (m.instructions == null) {
+                continue;
+            }
+            for (AbstractInsnNode insn = m.instructions.getFirst(); insn != null; insn = insn.getNext()) {
+                if (insn instanceof MethodInsnNode min) {
+                    if ("com/cleanroommc/modularui/value/sync/PanelSyncManager".equals(min.owner)
+                        && "addOpenListener".equals(min.name)) {
+                        hasOpenListenerCall = true;
+                    }
+                    if ("github/formlessdragon/appcompat/bridge/craftingstation/GtWorkbenchRuntimeBridge".equals(min.owner)
+                        && "refreshShiftClickSlots".equals(min.name)) {
+                        refreshCallSites++;
+                    }
+                }
+            }
+        }
+        assertTrue(hasOpenListenerCall, "MixinCraftingOutputSlotSH must register PanelSyncManager.addOpenListener for late-bound player_inventory");
+        assertTrue(refreshCallSites >= 3, "MixinCraftingOutputSlotSH must call GtWorkbenchRuntimeBridge.refreshShiftClickSlots in init, quickTransfer, and readOnServer (found " + refreshCallSites + ")");
+
+        // 6. CS-H1 non-mixin dirty-marking handler marks tile dirty on slot edits.
         final int[] dirtyCount = {0};
         final TileEntity trackingTile = new TileEntity() {
             @Override
@@ -1114,6 +1301,61 @@ class CraftingStationRegressionTest {
             final NonNullList<Ingredient> list = NonNullList.create();
             list.add(Ingredient.fromItem(this.plank));
             list.add(Ingredient.fromItem(this.tool));
+            return list;
+        }
+
+        @Override
+        public IRecipe setRegistryName(final ResourceLocation name) {
+            this.registryName = name;
+            return this;
+        }
+
+        @Nullable
+        @Override
+        public ResourceLocation getRegistryName() {
+            return this.registryName;
+        }
+
+        @Override
+        public Class<IRecipe> getRegistryType() {
+            return IRecipe.class;
+        }
+    }
+
+    private static final class SimpleFourOutputRecipe implements IRecipe {
+        private final Item input;
+        private final Item output;
+        private ResourceLocation registryName = new ResourceLocation("appcompat", "test_simple_four_output");
+
+        private SimpleFourOutputRecipe(final Item input, final Item output) {
+            this.input = input;
+            this.output = output;
+        }
+
+        @Override
+        public boolean matches(final InventoryCrafting inv, final World worldIn) {
+            return inv.getStackInSlot(0).getItem() == this.input;
+        }
+
+        @Override
+        public ItemStack getCraftingResult(final InventoryCrafting inv) {
+            return new ItemStack(this.output, 4);
+        }
+
+        @Override
+        public boolean canFit(final int width, final int height) {
+            return width >= 1 && height >= 1;
+        }
+
+        @Override
+        public ItemStack getRecipeOutput() {
+            return new ItemStack(this.output, 4);
+        }
+
+        @Override
+        public NonNullList<Ingredient> getIngredients() {
+            final NonNullList<Ingredient> list = NonNullList.create();
+            list.add(Ingredient.fromItem(this.input));
             return list;
         }
 

@@ -4,10 +4,10 @@ import com.cleanroommc.modularui.utils.MouseData;
 import com.cleanroommc.modularui.value.sync.PanelSyncManager;
 import com.cleanroommc.modularui.value.sync.SyncHandler;
 import com.cleanroommc.modularui.widgets.slot.ModularSlot;
-import com.cleanroommc.modularui.widgets.slot.SlotGroup;
 import github.formlessdragon.appcompat.bridge.craftingstation.GtWorkbenchContracts.OutputSlotBridge;
 import github.formlessdragon.appcompat.bridge.craftingstation.GtWorkbenchContracts.RecipeLogicBridge;
 import github.formlessdragon.appcompat.bridge.craftingstation.GtWorkbenchHelper;
+import github.formlessdragon.appcompat.bridge.craftingstation.GtWorkbenchRuntimeBridge;
 import gregtech.common.metatileentities.storage.CraftingRecipeLogic;
 import gregtech.common.metatileentities.storage.CraftingRecipeMemory;
 import net.minecraft.entity.player.EntityPlayer;
@@ -107,18 +107,16 @@ public abstract class MixinCraftingOutputSlotSH extends SyncHandler {
                     );
                 }
             }
+            // H10 + ModularUI late-bound player_inventory fix: PlayerSlotGroup is still empty during
+            // CraftingSlotSH.init because player:0..35 ItemSlotSH.init runs later. Refresh once the
+            // panel opens (after all ItemSlotSH.init have completed) and immediately for any already
+            // populated groups.
+            final List<ModularSlot> targetSlots = this.shiftClickSlots;
+            syncManager.addOpenListener(player -> GtWorkbenchRuntimeBridge.refreshShiftClickSlots(syncManager, targetSlots));
+            GtWorkbenchRuntimeBridge.refreshShiftClickSlots(syncManager, targetSlots);
+        } else {
+            GtWorkbenchRuntimeBridge.refreshShiftClickSlots(null, this.shiftClickSlots);
         }
-
-        // H10: Move player_inventory slots ahead of tool_slots/internal_slots/connected_inventory.
-        final List<ModularSlot> reordered = GtWorkbenchHelper.orderShiftClickSlotsPlayerFirst(
-            this.shiftClickSlots,
-            s -> {
-                final SlotGroup group = s.getSlotGroup();
-                return group != null && "player_inventory".equals(group.getName());
-            }
-        );
-        this.shiftClickSlots.clear();
-        this.shiftClickSlots.addAll(reordered);
     }
 
     // M1: Fix off-by-one (< -> <=) in canStack.
@@ -148,6 +146,9 @@ public abstract class MixinCraftingOutputSlotSH extends SyncHandler {
         final boolean simulate,
         final CallbackInfoReturnable<Boolean> cir
     ) {
+        if (this.isValid() && this.getSyncManager() != null) {
+            GtWorkbenchRuntimeBridge.refreshShiftClickSlots(this.getSyncManager(), this.shiftClickSlots);
+        }
         if (simulate) {
             cir.setReturnValue(GtWorkbenchHelper.canFitEntireStack(this.shiftClickSlots, fromStack));
         } else {
@@ -205,6 +206,7 @@ public abstract class MixinCraftingOutputSlotSH extends SyncHandler {
             ci.cancel();
             return;
         }
+        GtWorkbenchRuntimeBridge.refreshShiftClickSlots(this.getSyncManager(), this.shiftClickSlots);
 
         final EntityPlayer previousPlayer = ForgeHooks.getCraftingPlayer();
         ForgeHooks.setCraftingPlayer(player);
