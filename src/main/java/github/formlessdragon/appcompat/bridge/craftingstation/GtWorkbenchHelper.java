@@ -842,4 +842,122 @@ public final class GtWorkbenchHelper {
         }
         return false;
     }
+
+    // =========================================================================
+    // Item 147: Decoupled client-synced ingredient availability tracker
+    // =========================================================================
+
+    /**
+     * Tracks the exact 9-slot {@code hasIngredients} state last transmitted to a Crafting Station
+     * viewer so server-side availability refreshes (e.g. immediately after crafting in
+     * {@code appcompat$performRecipeAndGetOutput} or {@code attemptMatchRecipe}) never silently
+     * swallow {@code UPDATE_INGREDIENTS} / {@code RESET_INGREDIENTS} deltas before
+     * {@code detectAndSendChanges} runs (item:147).
+     * <p>
+     * Uses only primitive arrays — zero fastutil, zero Java Streams, zero client-only types.
+     */
+    public static final class AvailabilitySyncTracker {
+        public static final int GRID_SIZE = 9;
+
+        private final boolean[] lastSynced = new boolean[GRID_SIZE];
+        private boolean hasSyncedOnce;
+
+        public AvailabilitySyncTracker() {
+            Arrays.fill(this.lastSynced, true);
+        }
+
+        /**
+         * Collects every present slot whose live availability differs from the last value
+         * committed as sent to the client (or every present slot when {@code forceAll} is true or
+         * no snapshot has been sent yet). Does NOT mutate {@link #lastSynced}; callers must invoke
+         * {@link #commitDelta(int[], boolean[], int)} only after actually queueing the packet.
+         *
+         * @return number of entries written into {@code outIndices} / {@code outValues} (0..9).
+         */
+        public int collectDelta(
+            final boolean[] liveAvailability,
+            final boolean[] presentMask,
+            final boolean forceAll,
+            final int[] outIndices,
+            final boolean[] outValues
+        ) {
+            if (liveAvailability == null || presentMask == null || outIndices == null || outValues == null) {
+                return 0;
+            }
+            final int limit = Math.min(
+                GRID_SIZE,
+                Math.min(
+                    liveAvailability.length,
+                    Math.min(presentMask.length, Math.min(outIndices.length, outValues.length))
+                )
+            );
+            final boolean sendAll = forceAll || !this.hasSyncedOnce;
+            int count = 0;
+            for (int i = 0; i < limit; i++) {
+                if (!presentMask[i]) {
+                    continue;
+                }
+                final boolean nowHas = liveAvailability[i];
+                if (sendAll || this.lastSynced[i] != nowHas) {
+                    outIndices[count] = i;
+                    outValues[count] = nowHas;
+                    count++;
+                }
+            }
+            return count;
+        }
+
+        /**
+         * Records a transmitted {@code UPDATE_INGREDIENTS} batch as the client's current state.
+         */
+        public void commitDelta(final int[] indices, final boolean[] values, final int count) {
+            if (indices == null || values == null || count <= 0) {
+                return;
+            }
+            final int limit = Math.min(count, Math.min(indices.length, values.length));
+            for (int k = 0; k < limit; k++) {
+                final int idx = indices[k];
+                if (idx >= 0 && idx < GRID_SIZE) {
+                    this.lastSynced[idx] = values[k];
+                }
+            }
+            this.hasSyncedOnce = true;
+        }
+
+        /**
+         * Returns whether a {@code RESET_INGREDIENTS} packet should be sent when no valid recipe is
+         * active (either forced on init, never synced yet, or at least one slot was last synced as
+         * missing/{@code false}).
+         */
+        public boolean shouldSendReset(final boolean forceAll) {
+            if (forceAll || !this.hasSyncedOnce) {
+                return true;
+            }
+            for (int i = 0; i < GRID_SIZE; i++) {
+                if (!this.lastSynced[i]) {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        /**
+         * Records a transmitted {@code RESET_INGREDIENTS} packet (all 9 slots reset to {@code true}).
+         */
+        public void markResetSynced() {
+            Arrays.fill(this.lastSynced, true);
+            this.hasSyncedOnce = true;
+        }
+
+        /**
+         * Package-visible / test snapshot of the last synced value for a slot.
+         */
+        public boolean getLastSynced(final int slotIndex) {
+            return slotIndex >= 0 && slotIndex < GRID_SIZE && this.lastSynced[slotIndex];
+        }
+
+        public boolean hasSyncedOnce() {
+            return this.hasSyncedOnce;
+        }
+    }
 }

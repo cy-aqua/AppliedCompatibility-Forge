@@ -295,6 +295,8 @@ public abstract class MixinCraftingOutputSlotSH extends SyncHandler {
                     player,
                     GtWorkbenchRuntimeBridge::isSlotEnabled
                 );
+                // Re-sync availability after bulk insertion in case crafted outputs entered internal/connected slots.
+                logicBridge.appcompat$refreshAvailabilityNow();
             } else {
                 final ItemStack currentCursor = player.inventory.getItemStack();
                 if (!GtWorkbenchHelper.canTakeOutputToCursor(currentCursor, previewOutput)) {

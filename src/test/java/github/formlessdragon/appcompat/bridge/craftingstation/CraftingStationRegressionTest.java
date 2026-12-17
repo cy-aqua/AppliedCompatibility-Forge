@@ -64,6 +64,7 @@ import java.io.InputStreamReader;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Enumeration;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -1061,6 +1062,288 @@ class CraftingStationRegressionTest {
     }
 
     // =========================================================================
+    // 9. Item 147: Real-time missing-ingredient availability sync (Bugs 1 & 2)
+    // =========================================================================
+
+    @Test
+    void availabilitySyncEmitsRealTimeDepletionOnCraftWithoutReopen() {
+        final StubWorld world = new StubWorld(true);
+        final StubPlayer player = new StubPlayer(world, 0.5, 0.5, 0.5);
+        final boolean[] allPresent = new boolean[9];
+        Arrays.fill(allPresent, true);
+
+        // Case A: 1-slot recipe (1 plank -> 4 treated planks), start with 2 planks.
+        final ItemStackHandler grid1 = new ItemStackHandler(9);
+        grid1.setStackInSlot(0, new ItemStack(plankItem, 1));
+        final ItemStackHandler inv1 = new ItemStackHandler(4);
+        inv1.setStackInSlot(0, new ItemStack(plankItem, 2));
+        final IRecipe singleRecipe = new SimpleFourOutputRecipe(plankItem, treatedPlankItem);
+        final InventoryCrafting ghost1 = GtWorkbenchHelper.createFullCraftingMatrix(grid1);
+
+        final GtWorkbenchHelper.AvailabilitySyncTracker tracker1 = new GtWorkbenchHelper.AvailabilitySyncTracker();
+        final boolean[] client1 = new boolean[9];
+        Arrays.fill(client1, true);
+
+        // Initial GUI open (init = true) syncs all 9 slots as available.
+        assertEquals(9, simulateAvailabilitySync(tracker1, singleRecipe, ghost1, world, inv1, allPresent, true, true, client1));
+        assertTrue(client1[0]);
+
+        // Craft #1: 2 -> 1 plank remaining. Still available; 0 delta entries emitted.
+        assertFalse(GtWorkbenchHelper.executeCraft(singleRecipe, ghost1, world, inv1, player, null).isEmpty());
+        assertEquals(0, simulateAvailabilitySync(tracker1, singleRecipe, ghost1, world, inv1, allPresent, false, true, client1));
+        assertTrue(client1[0], "Slot 0 must remain non-missing while 1 plank remains");
+
+        // Craft #2: 1 -> 0 planks remaining. Post-craft refresh MUST emit (0, false) immediately!
+        assertFalse(GtWorkbenchHelper.executeCraft(singleRecipe, ghost1, world, inv1, player, null).isEmpty());
+        assertEquals(1, simulateAvailabilitySync(tracker1, singleRecipe, ghost1, world, inv1, allPresent, false, true, client1));
+        assertFalse(client1[0], "Client slot 0 must turn red immediately after crafting depletes stock");
+
+        // Next server tick detectAndSendChanges(false): no duplicate packet emitted, client stays red.
+        assertEquals(0, simulateAvailabilitySync(tracker1, singleRecipe, ghost1, world, inv1, allPresent, false, true, client1));
+        assertFalse(client1[0]);
+
+        // Case B: 2-slot-of-same-ingredient recipe (2 planks in slots 0 and 3 -> 4 output), start with 2 planks.
+        final ItemStackHandler grid2 = new ItemStackHandler(9);
+        grid2.setStackInSlot(0, new ItemStack(plankItem, 1));
+        grid2.setStackInSlot(3, new ItemStack(plankItem, 1));
+        final ItemStackHandler inv2 = new ItemStackHandler(4);
+        inv2.setStackInSlot(0, new ItemStack(plankItem, 2));
+        final IRecipe twoPlankRecipe = new TwoSlotSameIngredientRecipe(plankItem, treatedPlankItem);
+        final InventoryCrafting ghost2 = GtWorkbenchHelper.createFullCraftingMatrix(grid2);
+
+        final GtWorkbenchHelper.AvailabilitySyncTracker tracker2 = new GtWorkbenchHelper.AvailabilitySyncTracker();
+        final boolean[] client2 = new boolean[9];
+        Arrays.fill(client2, true);
+
+        assertEquals(9, simulateAvailabilitySync(tracker2, twoPlankRecipe, ghost2, world, inv2, allPresent, true, true, client2));
+        assertTrue(client2[0] && client2[3]);
+
+        // Craft once: 2 -> 0 planks remaining. BOTH slots 0 and 3 must immediately turn red!
+        assertFalse(GtWorkbenchHelper.executeCraft(twoPlankRecipe, ghost2, world, inv2, player, null).isEmpty());
+        assertEquals(2, simulateAvailabilitySync(tracker2, twoPlankRecipe, ghost2, world, inv2, allPresent, false, true, client2));
+        assertFalse(client2[0], "Slot 0 must immediately show missing after crafting 2 -> 0");
+        assertFalse(client2[3], "Slot 3 must immediately show missing after crafting 2 -> 0");
+        assertEquals(0, simulateAvailabilitySync(tracker2, twoPlankRecipe, ghost2, world, inv2, allPresent, false, true, client2));
+    }
+
+    @Test
+    void availabilitySyncTwoIngredientOddStockAndRestockCycleNeverDesyncsClient() {
+        final StubWorld world = new StubWorld(true);
+        final StubPlayer player = new StubPlayer(world, 0.5, 0.5, 0.5);
+        final boolean[] allPresent = new boolean[9];
+        Arrays.fill(allPresent, true);
+
+        final ItemStackHandler grid = new ItemStackHandler(9);
+        grid.setStackInSlot(0, new ItemStack(plankItem, 1));
+        grid.setStackInSlot(3, new ItemStack(plankItem, 1));
+        final ItemStackHandler inv = new ItemStackHandler(4);
+        inv.setStackInSlot(0, new ItemStack(plankItem, 3)); // Odd stock: 3 planks for 2-plank recipe
+        final IRecipe twoPlankRecipe = new TwoSlotSameIngredientRecipe(plankItem, treatedPlankItem);
+        final InventoryCrafting ghost = GtWorkbenchHelper.createFullCraftingMatrix(grid);
+
+        final GtWorkbenchHelper.AvailabilitySyncTracker tracker = new GtWorkbenchHelper.AvailabilitySyncTracker();
+        final boolean[] client = new boolean[9];
+        Arrays.fill(client, true);
+
+        // 1. Open GUI with 3 planks -> both slots available.
+        assertEquals(9, simulateAvailabilitySync(tracker, twoPlankRecipe, ghost, world, inv, allPresent, true, true, client));
+        assertTrue(client[0] && client[3]);
+
+        // 2. Craft once -> 1 plank remains -> slot 3 immediately synced as missing (1 present, 1 missing).
+        assertFalse(GtWorkbenchHelper.executeCraft(twoPlankRecipe, ghost, world, inv, player, null).isEmpty());
+        assertEquals(1, inv.getStackInSlot(0).getCount());
+        assertEquals(1, simulateAvailabilitySync(tracker, twoPlankRecipe, ghost, world, inv, allPresent, false, true, client));
+        assertTrue(client[0], "Slot 0 should be satisfied by the 1 remaining plank");
+        assertFalse(client[3], "Slot 3 must immediately turn red when only 1 of 2 planks remains");
+
+        // 3. Remove last 1 plank (0 remain, 2 missing) -> slot 0 syncs false; BOTH slots are red!
+        inv.setStackInSlot(0, ItemStack.EMPTY);
+        assertEquals(1, simulateAvailabilitySync(tracker, twoPlankRecipe, ghost, world, inv, allPresent, false, true, client));
+        assertFalse(client[0], "Slot 0 must turn red when 0 planks remain");
+        assertFalse(client[3], "Slot 3 must remain red when 0 planks remain (2 missing total, not 1)");
+
+        // 4. Add 1 plank back -> slot 0 turns green, slot 3 remains red.
+        inv.setStackInSlot(0, new ItemStack(plankItem, 1));
+        assertEquals(1, simulateAvailabilitySync(tracker, twoPlankRecipe, ghost, world, inv, allPresent, false, true, client));
+        assertTrue(client[0]);
+        assertFalse(client[3]);
+
+        // 5. Remove that 1 plank again -> BOTH slots red again.
+        inv.setStackInSlot(0, ItemStack.EMPTY);
+        assertEquals(1, simulateAvailabilitySync(tracker, twoPlankRecipe, ghost, world, inv, allPresent, false, true, client));
+        assertFalse(client[0]);
+        assertFalse(client[3]);
+
+        // 6. Clear/invalidate recipe -> RESET_INGREDIENTS must be sent and reset tracker & client to all true.
+        assertTrue(tracker.shouldSendReset(false), "Clearing a recipe with red slots must send RESET_INGREDIENTS");
+        tracker.markResetSynced();
+        Arrays.fill(client, true);
+        assertFalse(tracker.shouldSendReset(false), "No duplicate RESET_INGREDIENTS once already reset");
+
+        // 7. Re-place 2-plank recipe with 0 planks -> BOTH slots 0 and 3 immediately turn red.
+        assertEquals(2, simulateAvailabilitySync(tracker, twoPlankRecipe, ghost, world, inv, allPresent, false, true, client));
+        assertFalse(client[0]);
+        assertFalse(client[3]);
+    }
+
+    @Test
+    void availabilitySyncUnsentDeltaPreservedWhenSyncHandlerNotYetValid() {
+        final StubWorld world = new StubWorld(true);
+        final StubPlayer player = new StubPlayer(world, 0.5, 0.5, 0.5);
+        final boolean[] allPresent = new boolean[9];
+        Arrays.fill(allPresent, true);
+
+        final ItemStackHandler grid = new ItemStackHandler(9);
+        grid.setStackInSlot(0, new ItemStack(plankItem, 1));
+        grid.setStackInSlot(3, new ItemStack(plankItem, 1));
+        final ItemStackHandler inv = new ItemStackHandler(4);
+        inv.setStackInSlot(0, new ItemStack(plankItem, 2));
+        final IRecipe twoPlankRecipe = new TwoSlotSameIngredientRecipe(plankItem, treatedPlankItem);
+        final InventoryCrafting ghost = GtWorkbenchHelper.createFullCraftingMatrix(grid);
+
+        final GtWorkbenchHelper.AvailabilitySyncTracker tracker = new GtWorkbenchHelper.AvailabilitySyncTracker();
+        final boolean[] client = new boolean[9];
+        Arrays.fill(client, true);
+
+        // Initial valid sync: both slots true.
+        assertEquals(9, simulateAvailabilitySync(tracker, twoPlankRecipe, ghost, world, inv, allPresent, true, true, client));
+        assertTrue(client[0] && client[3]);
+
+        // Craft depletes stock while SyncHandler is temporarily unable to send (canSync = false).
+        assertFalse(GtWorkbenchHelper.executeCraft(twoPlankRecipe, ghost, world, inv, player, null).isEmpty());
+        assertEquals(0, simulateAvailabilitySync(tracker, twoPlankRecipe, ghost, world, inv, allPresent, false, false, client));
+        assertTrue(tracker.getLastSynced(0), "Uncommitted delta must not advance lastSynced[0]");
+        assertTrue(tracker.getLastSynced(3), "Uncommitted delta must not advance lastSynced[3]");
+        assertTrue(client[0] && client[3]);
+
+        // Next valid detectAndSendChanges(false) MUST still emit both depleted slots!
+        assertEquals(2, simulateAvailabilitySync(tracker, twoPlankRecipe, ghost, world, inv, allPresent, false, true, client));
+        assertFalse(client[0]);
+        assertFalse(client[3]);
+        assertFalse(tracker.getLastSynced(0));
+        assertFalse(tracker.getLastSynced(3));
+    }
+
+    @Test
+    void mixinCraftingRecipeLogicBytecodeUsesDecoupledAvailabilitySyncTracker() throws Exception {
+        final ClassNode recipeLogicMixin = readClassNode(
+            "github/formlessdragon/appcompat/mixin/gtworkbench/MixinCraftingRecipeLogic"
+        );
+        final String trackerInternal =
+            "github/formlessdragon/appcompat/bridge/craftingstation/GtWorkbenchHelper$AvailabilitySyncTracker";
+
+        boolean hasTrackerField = false;
+        for (int i = 0; i < recipeLogicMixin.fields.size(); i++) {
+            final FieldNode f = recipeLogicMixin.fields.get(i);
+            if (("L" + trackerInternal + ";").equals(f.desc)) {
+                hasTrackerField = true;
+                break;
+            }
+        }
+        assertTrue(hasTrackerField, "MixinCraftingRecipeLogic must hold an AvailabilitySyncTracker field");
+
+        boolean sawCollectDelta = false;
+        boolean sawCommitDelta = false;
+        boolean sawShouldSendReset = false;
+        boolean sawMarkResetSynced = false;
+        boolean refreshCallsEvaluate = false;
+        boolean detectCallsEvaluate = false;
+        boolean readOnServerCallsRefresh = false;
+
+        for (int i = 0; i < recipeLogicMixin.methods.size(); i++) {
+            final MethodNode m = recipeLogicMixin.methods.get(i);
+            if (m.instructions == null) {
+                continue;
+            }
+            for (AbstractInsnNode insn = m.instructions.getFirst(); insn != null; insn = insn.getNext()) {
+                if (insn instanceof MethodInsnNode min) {
+                    if (trackerInternal.equals(min.owner)) {
+                        if ("collectDelta".equals(min.name)) {
+                            sawCollectDelta = true;
+                        } else if ("commitDelta".equals(min.name)) {
+                            sawCommitDelta = true;
+                        } else if ("shouldSendReset".equals(min.name)) {
+                            sawShouldSendReset = true;
+                        } else if ("markResetSynced".equals(min.name)) {
+                            sawMarkResetSynced = true;
+                        }
+                    }
+                    if ("appcompat$refreshAvailabilityNow".equals(m.name)
+                        && "appcompat$evaluateAndSyncAvailability".equals(min.name)) {
+                        refreshCallsEvaluate = true;
+                    }
+                    if ("appcompat$detectAndSendChangesSafe".equals(m.name)
+                        && "appcompat$evaluateAndSyncAvailability".equals(min.name)) {
+                        detectCallsEvaluate = true;
+                    }
+                    if ("appcompat$readOnServerSafe".equals(m.name)
+                        && "appcompat$refreshAvailabilityNow".equals(min.name)) {
+                        readOnServerCallsRefresh = true;
+                    }
+                }
+            }
+        }
+
+        assertTrue(sawCollectDelta, "MixinCraftingRecipeLogic must call AvailabilitySyncTracker.collectDelta");
+        assertTrue(sawCommitDelta, "MixinCraftingRecipeLogic must call AvailabilitySyncTracker.commitDelta");
+        assertTrue(sawShouldSendReset, "MixinCraftingRecipeLogic must call AvailabilitySyncTracker.shouldSendReset");
+        assertTrue(sawMarkResetSynced, "MixinCraftingRecipeLogic must call AvailabilitySyncTracker.markResetSynced");
+        assertTrue(refreshCallsEvaluate, "appcompat$refreshAvailabilityNow must delegate to appcompat$evaluateAndSyncAvailability");
+        assertTrue(detectCallsEvaluate, "appcompat$detectAndSendChangesSafe must delegate to appcompat$evaluateAndSyncAvailability");
+        assertTrue(readOnServerCallsRefresh, "appcompat$readOnServerSafe must refresh availability after UPDATE_MATRIX");
+
+        // Verify MixinCraftingOutputSlotSH refreshes availability after shift-click insertStackIntoSlots.
+        final ClassNode outputShMixin = readClassNode(
+            "github/formlessdragon/appcompat/mixin/gtworkbench/MixinCraftingOutputSlotSH"
+        );
+        boolean sawPostInsertRefresh = false;
+        for (int i = 0; i < outputShMixin.methods.size(); i++) {
+            final MethodNode m = outputShMixin.methods.get(i);
+            if (!"appcompat$readOnServerAuthoritative".equals(m.name) || m.instructions == null) {
+                continue;
+            }
+            for (AbstractInsnNode insn = m.instructions.getFirst(); insn != null; insn = insn.getNext()) {
+                if (insn instanceof MethodInsnNode min
+                    && "appcompat$refreshAvailabilityNow".equals(min.name)) {
+                    sawPostInsertRefresh = true;
+                    break;
+                }
+            }
+        }
+        assertTrue(sawPostInsertRefresh,
+            "MixinCraftingOutputSlotSH.appcompat$readOnServerAuthoritative must call appcompat$refreshAvailabilityNow after shift-click insertion");
+    }
+
+    private static int simulateAvailabilitySync(
+        final GtWorkbenchHelper.AvailabilitySyncTracker tracker,
+        final IRecipe recipe,
+        final InventoryCrafting ghostMatrix,
+        final World world,
+        final IItemHandler availableHandlers,
+        final boolean[] presentMask,
+        final boolean forceAll,
+        final boolean canSync,
+        final boolean[] clientSlots
+    ) {
+        final GtWorkbenchHelper.CraftPlan plan = GtWorkbenchHelper.planCraft(
+            recipe, ghostMatrix, world, availableHandlers, null
+        );
+        final int[] changedIndices = new int[9];
+        final boolean[] changedValues = new boolean[9];
+        final int count = tracker.collectDelta(
+            plan.slotHasIngredients, presentMask, forceAll, changedIndices, changedValues
+        );
+        if (count > 0 && canSync) {
+            for (int k = 0; k < count; k++) {
+                clientSlots[changedIndices[k]] = changedValues[k];
+            }
+            tracker.commitDelta(changedIndices, changedValues, count);
+            return count;
+        }
+        return 0;
+    }
+
+    // =========================================================================
     // Helper bytecode & test-double utilities
     // =========================================================================
 
@@ -1564,6 +1847,72 @@ class CraftingStationRegressionTest {
         @Override
         public NonNullList<Ingredient> getIngredients() {
             final NonNullList<Ingredient> list = NonNullList.create();
+            list.add(Ingredient.fromItem(this.input));
+            return list;
+        }
+
+        @Override
+        public IRecipe setRegistryName(final ResourceLocation name) {
+            this.registryName = name;
+            return this;
+        }
+
+        @Nullable
+        @Override
+        public ResourceLocation getRegistryName() {
+            return this.registryName;
+        }
+
+        @Override
+        public Class<IRecipe> getRegistryType() {
+            return IRecipe.class;
+        }
+    }
+
+    private static final class TwoSlotSameIngredientRecipe implements IRecipe {
+        private final Item input;
+        private final Item output;
+        private ResourceLocation registryName = new ResourceLocation("appcompat", "test_two_slot_same_ingredient");
+
+        private TwoSlotSameIngredientRecipe(final Item input, final Item output) {
+            this.input = input;
+            this.output = output;
+        }
+
+        @Override
+        public boolean matches(final InventoryCrafting inv, final World worldIn) {
+            for (int i = 0; i < 9; i++) {
+                final ItemStack stack = inv.getStackInSlot(i);
+                if (i == 0 || i == 3) {
+                    if (stack.isEmpty() || stack.getItem() != this.input) {
+                        return false;
+                    }
+                } else if (!stack.isEmpty()) {
+                    return false;
+                }
+            }
+            return true;
+        }
+
+        @Override
+        public ItemStack getCraftingResult(final InventoryCrafting inv) {
+            return new ItemStack(this.output, 4);
+        }
+
+        @Override
+        public boolean canFit(final int width, final int height) {
+            return width >= 1 && height >= 2;
+        }
+
+        @Override
+        public ItemStack getRecipeOutput() {
+            return new ItemStack(this.output, 4);
+        }
+
+        @Override
+        public NonNullList<Ingredient> getIngredients() {
+            final NonNullList<Ingredient> list = NonNullList.create();
+            list.add(Ingredient.fromItem(this.input));
             list.add(Ingredient.fromItem(this.input));
             return list;
         }

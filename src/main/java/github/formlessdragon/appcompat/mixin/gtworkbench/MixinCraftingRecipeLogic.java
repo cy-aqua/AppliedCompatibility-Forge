@@ -100,6 +100,10 @@ public abstract class MixinCraftingRecipeLogic extends SyncHandler implements Re
     @Unique
     private boolean appcompat$lastAllMatched;
 
+    @Unique
+    private final GtWorkbenchHelper.AvailabilitySyncTracker appcompat$availabilitySync =
+        new GtWorkbenchHelper.AvailabilitySyncTracker();
+
     @Override
     public void appcompat$bindWorkbench(final WorkbenchBridge workbench) {
         this.appcompat$workbench = workbench;
@@ -221,29 +225,84 @@ public abstract class MixinCraftingRecipeLogic extends SyncHandler implements Re
         }
     }
 
-    @Override
-    public void appcompat$refreshAvailabilityNow() {
+    @Unique
+    private boolean appcompat$canSyncToClient() {
+        if (!this.isValid()) {
+            return false;
+        }
+        final PanelSyncManager manager = this.getSyncManager();
+        return manager != null && !manager.isClient();
+    }
+
+    @Unique
+    private void appcompat$evaluateAndSyncAvailability(final boolean forceAll) {
         this.appcompat$syncLiveHandlersIfNeeded();
+        final IRecipe recipe = this.appcompat$getCachedRecipeSafe();
+        if (recipe == null || !this.cachedRecipeData.matches(this.craftingMatrix, this.world)) {
+            for (int i = 0; i < 9 && i < this.inputSlots.length; i++) {
+                final CraftingInputSlot slot = this.inputSlots[i];
+                if (slot != null) {
+                    slot.hasIngredients = true;
+                }
+            }
+            this.appcompat$lastAllMatched = false;
+            if (this.appcompat$availabilitySync.shouldSendReset(forceAll) && this.appcompat$canSyncToClient()) {
+                this.syncToClient(2); // RESET_INGREDIENTS
+                this.appcompat$availabilitySync.markResetSynced();
+            }
+            return;
+        }
+
         final EntityPlayer player = this.appcompat$getSessionPlayerSafe();
         final GtWorkbenchHelper.ToolbeltSlotCallback callback = this.appcompat$createToolbeltCallback(player);
+        final GtWorkbenchHelper.CraftPlan plan;
         try {
-            final GtWorkbenchHelper.CraftPlan plan = GtWorkbenchHelper.planCraft(
-                this.appcompat$getCachedRecipeSafe(),
+            plan = GtWorkbenchHelper.planCraft(
+                recipe,
                 this.craftingMatrix,
                 this.world,
                 this.availableHandlers,
                 callback
             );
-            this.appcompat$lastAllMatched = plan.allMatched;
-            for (int i = 0; i < 9 && i < this.inputSlots.length; i++) {
-                final CraftingInputSlot slot = this.inputSlots[i];
-                if (slot != null) {
-                    slot.hasIngredients = plan.slotHasIngredients[i];
-                }
-            }
         } finally {
             appcompat$clearToolbeltThreadLocals();
         }
+        this.appcompat$lastAllMatched = plan.allMatched;
+
+        final boolean[] presentMask = new boolean[9];
+        for (int i = 0; i < 9 && i < this.inputSlots.length; i++) {
+            final CraftingInputSlot slot = this.inputSlots[i];
+            if (slot != null) {
+                slot.hasIngredients = plan.slotHasIngredients[i];
+                presentMask[i] = true;
+            }
+        }
+
+        final int[] changedIndices = new int[9];
+        final boolean[] changedValues = new boolean[9];
+        final int changedCount = this.appcompat$availabilitySync.collectDelta(
+            plan.slotHasIngredients,
+            presentMask,
+            forceAll,
+            changedIndices,
+            changedValues
+        );
+        if (changedCount > 0 && this.appcompat$canSyncToClient()) {
+            final int countToSend = changedCount;
+            this.syncToClient(1, buf -> { // UPDATE_INGREDIENTS
+                buf.writeByte(countToSend);
+                for (int k = 0; k < countToSend; k++) {
+                    buf.writeByte(changedIndices[k]);
+                    buf.writeBoolean(changedValues[k]);
+                }
+            });
+            this.appcompat$availabilitySync.commitDelta(changedIndices, changedValues, changedCount);
+        }
+    }
+
+    @Override
+    public void appcompat$refreshAvailabilityNow() {
+        this.appcompat$evaluateAndSyncAvailability(false);
     }
 
     @Override
@@ -326,71 +385,11 @@ public abstract class MixinCraftingRecipeLogic extends SyncHandler implements Re
         cir.setReturnValue(this.appcompat$lastAllMatched);
     }
 
-    // C4, H2, H4, H6, M4: Per-session availability tick sync without mutating craftingGrid or leaking replaceAttemptMap.
+    // C4, H2, H4, H6, M4, item:147: Per-session availability tick sync using decoupled
+    // lastSynced tracking so post-craft refreshes never swallow UPDATE_INGREDIENTS / RESET_INGREDIENTS.
     @Inject(method = "detectAndSendChanges(Z)V", at = @At("HEAD"), cancellable = true, require = 1)
     private void appcompat$detectAndSendChangesSafe(final boolean init, final CallbackInfo ci) {
-        this.appcompat$syncLiveHandlersIfNeeded();
-        final IRecipe recipe = this.appcompat$getCachedRecipeSafe();
-        if (recipe == null || !this.cachedRecipeData.matches(this.craftingMatrix, this.world)) {
-            boolean anyReset = false;
-            for (int i = 0; i < 9 && i < this.inputSlots.length; i++) {
-                final CraftingInputSlot slot = this.inputSlots[i];
-                if (slot != null && !slot.hasIngredients) {
-                    slot.hasIngredients = true;
-                    anyReset = true;
-                }
-            }
-            if ((anyReset || init) && this.isValid()) {
-                this.syncToClient(2); // RESET_INGREDIENTS
-            }
-            this.appcompat$lastAllMatched = false;
-            ci.cancel();
-            return;
-        }
-
-        final EntityPlayer player = this.appcompat$getSessionPlayerSafe();
-        final GtWorkbenchHelper.ToolbeltSlotCallback callback = this.appcompat$createToolbeltCallback(player);
-        final GtWorkbenchHelper.CraftPlan plan;
-        try {
-            plan = GtWorkbenchHelper.planCraft(
-                recipe,
-                this.craftingMatrix,
-                this.world,
-                this.availableHandlers,
-                callback
-            );
-        } finally {
-            appcompat$clearToolbeltThreadLocals();
-        }
-        this.appcompat$lastAllMatched = plan.allMatched;
-
-        final int[] changedIndices = new int[9];
-        final boolean[] changedValues = new boolean[9];
-        int changedCount = 0;
-        for (int i = 0; i < 9 && i < this.inputSlots.length; i++) {
-            final CraftingInputSlot slot = this.inputSlots[i];
-            if (slot == null) {
-                continue;
-            }
-            final boolean nowHas = plan.slotHasIngredients[i];
-            if (init || slot.hasIngredients != nowHas) {
-                slot.hasIngredients = nowHas;
-                changedIndices[changedCount] = i;
-                changedValues[changedCount] = nowHas;
-                changedCount++;
-            }
-        }
-
-        if (changedCount > 0 && this.isValid()) {
-            final int countToSend = changedCount;
-            this.syncToClient(1, buf -> { // UPDATE_INGREDIENTS
-                buf.writeByte(countToSend);
-                for (int k = 0; k < countToSend; k++) {
-                    buf.writeByte(changedIndices[k]);
-                    buf.writeBoolean(changedValues[k]);
-                }
-            });
-        }
+        this.appcompat$evaluateAndSyncAvailability(init);
         ci.cancel();
     }
 
@@ -420,6 +419,7 @@ public abstract class MixinCraftingRecipeLogic extends SyncHandler implements Re
                 if (this.appcompat$workbench != null) {
                     this.appcompat$workbench.appcompat$markWorkbenchDirty();
                 }
+                this.appcompat$refreshAvailabilityNow();
             }
         }
         ci.cancel();
