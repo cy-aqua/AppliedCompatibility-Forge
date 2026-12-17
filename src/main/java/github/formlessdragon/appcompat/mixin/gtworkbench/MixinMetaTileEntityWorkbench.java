@@ -12,6 +12,7 @@ import github.formlessdragon.appcompat.bridge.craftingstation.GtWorkbenchContrac
 import github.formlessdragon.appcompat.bridge.craftingstation.GtWorkbenchContracts.RecipeMemoryBridge;
 import github.formlessdragon.appcompat.bridge.craftingstation.GtWorkbenchContracts.WorkbenchBridge;
 import github.formlessdragon.appcompat.bridge.craftingstation.GtWorkbenchHelper;
+import github.formlessdragon.appcompat.bridge.craftingstation.GtWorkbenchRuntimeBridge;
 import gregtech.api.capability.impl.ItemHandlerList;
 import gregtech.common.inventory.handlers.SingleItemStackHandler;
 import gregtech.common.inventory.handlers.ToolItemStackHandler;
@@ -142,14 +143,7 @@ public abstract class MixinMetaTileEntityWorkbench implements WorkbenchBridge {
         require = 1
     )
     private SingleItemStackHandler appcompat$createDirtyMarkingCraftingGrid(final int size) {
-        final WorkbenchBridge bridge = this;
-        return new SingleItemStackHandler(size) {
-            @Override
-            protected void onContentsChanged(final int slot) {
-                super.onContentsChanged(slot);
-                bridge.appcompat$markWorkbenchDirty();
-            }
-        };
+        return GtWorkbenchRuntimeBridge.createDirtyMarkingCraftingGrid(size, this);
     }
 
     // H1: Ensure toolInventory marks workbench dirty on every change.
@@ -162,14 +156,7 @@ public abstract class MixinMetaTileEntityWorkbench implements WorkbenchBridge {
         require = 1
     )
     private ToolItemStackHandler appcompat$createDirtyMarkingToolInventory(final int size) {
-        final WorkbenchBridge bridge = this;
-        return new ToolItemStackHandler(size) {
-            @Override
-            protected void onContentsChanged(final int slot) {
-                super.onContentsChanged(slot);
-                bridge.appcompat$markWorkbenchDirty();
-            }
-        };
+        return GtWorkbenchRuntimeBridge.createDirtyMarkingToolInventory(size, this);
     }
 
     // H1: Bind canonical recipeMemory to this workbench for markDirty().

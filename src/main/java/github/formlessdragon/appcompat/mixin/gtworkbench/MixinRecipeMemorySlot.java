@@ -69,8 +69,9 @@ public abstract class MixinRecipeMemorySlot {
             return;
         }
         final MouseData data = MouseData.create(mouseButton);
+        final int slotIndex = this.index;
         this.memory.syncToServer(2, buf -> { // MOUSE_CLICK
-            buf.writeByte(this.index);
+            buf.writeByte(slotIndex);
             data.writeToPacket(buf);
         });
         cir.setReturnValue(Interactable.Result.ACCEPT);

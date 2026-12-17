@@ -196,9 +196,10 @@ public abstract class MixinCraftingRecipeLogic extends SyncHandler implements Re
         if (beltClass == null || setSlotMethod == null) {
             return null;
         }
+        final Map<Integer, Integer> slotMap = this.appcompat$slotMap;
         return (handlerSlot, stack) -> {
             if (stack != null && !stack.isEmpty() && beltClass.isInstance(stack.getItem())) {
-                final Integer mapped = this.appcompat$slotMap.get(handlerSlot);
+                final Integer mapped = slotMap.get(handlerSlot);
                 if (mapped != null) {
                     try {
                         setSlotMethod.invoke(null, mapped, mp);

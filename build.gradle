@@ -720,6 +720,7 @@ sourceSets {
     craftingStationRegression {
         java.srcDir 'src/test/java'
         java.include 'github/formlessdragon/appcompat/bridge/craftingstation/CraftingStationRegressionTest.java'
+        java.include 'github/formlessdragon/appcompat/mixin/MixinBytecodeIsolationTest.java'
         compileClasspath += sourceSets.main.output + sourceSets.main.compileClasspath + configurations.testCompileClasspath
         runtimeClasspath += output + sourceSets.main.output + sourceSets.main.compileClasspath + configurations.testRuntimeClasspath
     }

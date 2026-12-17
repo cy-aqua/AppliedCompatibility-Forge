@@ -1,6 +1,7 @@
 package github.formlessdragon.appcompat.mixin.craftingstation;
 
 import com.tfar.craftingstation.CraftingStationTile;
+import github.formlessdragon.appcompat.bridge.craftingstation.CraftingStationModHelper;
 import net.minecraftforge.items.ItemStackHandler;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
@@ -22,13 +23,6 @@ public abstract class MixinCraftingStationTile {
         require = 1
     )
     private ItemStackHandler appcompat$createDirtyMarkingInputHandler(final int size) {
-        final CraftingStationTile self = (CraftingStationTile) (Object) this;
-        return new ItemStackHandler(size) {
-            @Override
-            protected void onContentsChanged(final int slot) {
-                super.onContentsChanged(slot);
-                self.markDirty();
-            }
-        };
+        return CraftingStationModHelper.createDirtyMarkingInputHandler(size, (CraftingStationTile) (Object) this);
     }
 }

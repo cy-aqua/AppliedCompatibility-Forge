@@ -4,8 +4,10 @@ import com.cleanroommc.modularui.network.NetworkUtils;
 import com.cleanroommc.modularui.utils.MouseData;
 import com.cleanroommc.modularui.value.sync.SyncHandler;
 import github.formlessdragon.appcompat.bridge.craftingstation.GtRecipeMemoryPolicy;
+import github.formlessdragon.appcompat.bridge.craftingstation.GtWorkbenchContracts.MemorizedRecipeBridge;
 import github.formlessdragon.appcompat.bridge.craftingstation.GtWorkbenchContracts.RecipeMemoryBridge;
 import github.formlessdragon.appcompat.bridge.craftingstation.GtWorkbenchContracts.WorkbenchBridge;
+import github.formlessdragon.appcompat.bridge.craftingstation.GtWorkbenchRuntimeBridge;
 import gregtech.common.metatileentities.storage.CraftingRecipeLogic;
 import gregtech.common.metatileentities.storage.CraftingRecipeMemory;
 import gregtech.common.metatileentities.storage.CraftingRecipeMemory.MemorizedRecipe;
@@ -80,43 +82,78 @@ public abstract class MixinCraftingRecipeMemory extends SyncHandler implements R
     @Override
     public void appcompat$bindBacking(final Object canonicalMemory, final WorkbenchBridge workbench) {
         this.appcompat$workbench = workbench;
-        if (canonicalMemory instanceof CraftingRecipeMemory backing && backing != (Object) this) {
+        if (canonicalMemory instanceof CraftingRecipeMemory backing
+            && backing != (Object) this
+            && (Object) backing instanceof RecipeMemoryBridge backingBridge) {
             this.appcompat$canonical = backing;
             // Share the canonical tile's backing array so all viewers see identical state.
-            final MixinCraftingRecipeMemory backingMixin = (MixinCraftingRecipeMemory) (Object) backing;
-            this.memorizedRecipes = backingMixin.memorizedRecipes;
-            if (backingMixin.appcompat$workbench == null && workbench != null) {
-                backingMixin.appcompat$workbench = workbench;
+            final Object[] shared = backingBridge.appcompat$getMemorizedRecipesArray();
+            if (shared instanceof MemorizedRecipe[] typedArray) {
+                this.memorizedRecipes = typedArray;
             }
+            backingBridge.appcompat$ensureWorkbenchBound(workbench);
         }
     }
 
     @Unique
-    private MixinCraftingRecipeMemory appcompat$owner() {
-        return this.appcompat$canonical != null
-            ? (MixinCraftingRecipeMemory) (Object) this.appcompat$canonical
-            : this;
+    private RecipeMemoryBridge appcompat$owner() {
+        if (this.appcompat$canonical != null
+            && (Object) this.appcompat$canonical instanceof RecipeMemoryBridge canonicalBridge) {
+            return canonicalBridge;
+        }
+        return this;
+    }
+
+    @Override
+    public Object[] appcompat$getMemorizedRecipesArray() {
+        return this.memorizedRecipes;
+    }
+
+    @Override
+    public void appcompat$ensureWorkbenchBound(final WorkbenchBridge workbench) {
+        if (this.appcompat$workbench == null && workbench != null) {
+            this.appcompat$workbench = workbench;
+        }
+    }
+
+    @Override
+    public int appcompat$getLocalRevision() {
+        return this.appcompat$revision;
+    }
+
+    @Override
+    public int appcompat$incrementLocalRevision() {
+        return ++this.appcompat$revision;
+    }
+
+    @Override
+    public void appcompat$markLocalDirty() {
+        if (this.appcompat$workbench != null) {
+            this.appcompat$workbench.appcompat$markWorkbenchDirty();
+        }
     }
 
     @Override
     public int appcompat$getRevision() {
-        return this.appcompat$owner().appcompat$revision;
+        return this.appcompat$owner().appcompat$getLocalRevision();
     }
 
     @Override
     public void appcompat$bumpRevision() {
-        final MixinCraftingRecipeMemory owner = this.appcompat$owner();
-        owner.appcompat$revision++;
-        owner.appcompat$markDirty();
+        final RecipeMemoryBridge owner = this.appcompat$owner();
+        owner.appcompat$incrementLocalRevision();
+        owner.appcompat$markLocalDirty();
+        if (owner != this) {
+            this.appcompat$markLocalDirty();
+        }
     }
 
     @Override
     public void appcompat$markDirty() {
-        final MixinCraftingRecipeMemory owner = this.appcompat$owner();
-        if (owner.appcompat$workbench != null) {
-            owner.appcompat$workbench.appcompat$markWorkbenchDirty();
-        } else if (this.appcompat$workbench != null) {
-            this.appcompat$workbench.appcompat$markWorkbenchDirty();
+        final RecipeMemoryBridge owner = this.appcompat$owner();
+        owner.appcompat$markLocalDirty();
+        if (owner != this) {
+            this.appcompat$markLocalDirty();
         }
     }
 
@@ -124,7 +161,8 @@ public abstract class MixinCraftingRecipeMemory extends SyncHandler implements R
     public void appcompat$syncFullNow() {
         if (this.isValid()) {
             this.appcompat$lastSyncedRevision = this.appcompat$getRevision();
-            this.syncToClient(1, this::writeRecipes); // UPDATE_RECIPES
+            final CraftingRecipeMemory self = (CraftingRecipeMemory) (Object) this;
+            this.syncToClient(1, self::writeRecipes); // UPDATE_RECIPES
         }
     }
 
@@ -153,9 +191,10 @@ public abstract class MixinCraftingRecipeMemory extends SyncHandler implements R
             view[i] = (GtRecipeMemoryPolicy.MemoryEntry) (Object) this.memorizedRecipes[i];
         }
         final int slot = GtRecipeMemoryPolicy.findOrAllocateSlot(view, result, (idx, output) -> {
-            final MemorizedRecipe created = MixinMemorizedRecipe.appcompat$create(idx);
-            ((MixinMemorizedRecipe) (Object) created).appcompat$initialize(output);
-            return (GtRecipeMemoryPolicy.MemoryEntry) (Object) created;
+            final MemorizedRecipe created = GtWorkbenchRuntimeBridge.createMemorizedRecipe(idx);
+            final MemorizedRecipeBridge bridge = (MemorizedRecipeBridge) (Object) created;
+            bridge.appcompat$initialize(output);
+            return bridge;
         });
         for (int i = 0; i < this.memorizedRecipes.length; i++) {
             this.memorizedRecipes[i] = (MemorizedRecipe) (Object) view[i];
@@ -196,8 +235,8 @@ public abstract class MixinCraftingRecipeMemory extends SyncHandler implements R
             if (!GtRecipeMemoryPolicy.isValidSlot(slot, this.memorizedRecipes.length)) {
                 continue;
             }
-            final MemorizedRecipe entry = MixinMemorizedRecipe.appcompat$create(slot);
-            ((MixinMemorizedRecipe) (Object) entry).appcompat$initialize(result);
+            final MemorizedRecipe entry = GtWorkbenchRuntimeBridge.createMemorizedRecipe(slot);
+            ((MemorizedRecipeBridge) (Object) entry).appcompat$initialize(result);
             entry.timesUsed = timesUsed;
             entry.setRecipeLocked(locked);
             this.memorizedRecipes[slot] = entry;
@@ -280,9 +319,9 @@ public abstract class MixinCraftingRecipeMemory extends SyncHandler implements R
 
     @Unique
     private static MemorizedRecipe appcompat$deserializeEntrySafe(final NBTTagCompound recipeTag, final int slot) {
-        final MemorizedRecipe entry = MixinMemorizedRecipe.appcompat$create(slot);
+        final MemorizedRecipe entry = GtWorkbenchRuntimeBridge.createMemorizedRecipe(slot);
         final ItemStack result = new ItemStack(recipeTag.getCompoundTag("Result"));
-        final MixinMemorizedRecipe accessor = (MixinMemorizedRecipe) (Object) entry;
+        final MemorizedRecipeBridge accessor = (MemorizedRecipeBridge) (Object) entry;
         accessor.appcompat$initialize(result);
         entry.setRecipeLocked(recipeTag.getBoolean("Locked"));
         entry.timesUsed = recipeTag.getInteger("TimesUsed");

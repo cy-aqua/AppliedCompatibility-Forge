@@ -135,6 +135,26 @@ public final class GtWorkbenchContracts {
         void appcompat$markDirty();
 
         void appcompat$syncFullNow();
+
+        Object[] appcompat$getMemorizedRecipesArray();
+
+        void appcompat$ensureWorkbenchBound(WorkbenchBridge workbench);
+
+        int appcompat$getLocalRevision();
+
+        int appcompat$incrementLocalRevision();
+
+        void appcompat$markLocalDirty();
+    }
+
+    /**
+     * Bridge interface implemented by {@code MixinMemorizedRecipe} so callers never reference or
+     * cast to the {@code @Mixin} class at runtime.
+     */
+    public interface MemorizedRecipeBridge extends GtRecipeMemoryPolicy.MemoryEntry {
+        void appcompat$initialize(ItemStack result);
+
+        void appcompat$updateCraftingMatrix(IItemHandler matrix);
     }
 
     /**

@@ -11,6 +11,7 @@ import net.minecraft.util.NonNullList;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.world.World;
 import net.minecraftforge.items.ItemHandlerHelper;
+import net.minecraftforge.items.ItemStackHandler;
 
 import javax.annotation.Nullable;
 import java.util.List;
@@ -153,6 +154,36 @@ public final class CraftingStationModHelper {
             }
         }
         return remaining;
+    }
+
+    /**
+     * CS-H1: creates an {@link ItemStackHandler} outside any mixin package that marks the owning
+     * {@link TileEntity} dirty whenever a crafting grid slot changes.
+     */
+    public static ItemStackHandler createDirtyMarkingInputHandler(
+        final int size,
+        @Nullable final TileEntity tileEntity
+    ) {
+        return new DirtyMarkingItemStackHandler(size, tileEntity);
+    }
+
+    private static final class DirtyMarkingItemStackHandler extends ItemStackHandler {
+
+        @Nullable
+        private final TileEntity tileEntity;
+
+        private DirtyMarkingItemStackHandler(final int size, @Nullable final TileEntity tileEntity) {
+            super(size);
+            this.tileEntity = tileEntity;
+        }
+
+        @Override
+        protected void onContentsChanged(final int slot) {
+            super.onContentsChanged(slot);
+            if (this.tileEntity != null) {
+                this.tileEntity.markDirty();
+            }
+        }
     }
 
     /**

@@ -675,6 +675,7 @@ class CraftingStationRegressionTest {
         final String[] allNewClasses = {
             "github/formlessdragon/appcompat/bridge/craftingstation/GtWorkbenchContracts",
             "github/formlessdragon/appcompat/bridge/craftingstation/GtWorkbenchHelper",
+            "github/formlessdragon/appcompat/bridge/craftingstation/GtWorkbenchRuntimeBridge",
             "github/formlessdragon/appcompat/bridge/craftingstation/GtRecipeMemoryPolicy",
             "github/formlessdragon/appcompat/bridge/craftingstation/CraftingStationModHelper",
             "github/formlessdragon/appcompat/mixin/gtworkbench/MixinMetaTileEntityWorkbench",
@@ -730,6 +731,18 @@ class CraftingStationRegressionTest {
         }
         assertTrue(hasDeterministicOrderRedirect, "C7 InventoryPage deterministic order redirect must exist");
         assertTrue(hasSessionBegin && hasSessionEnd, "C4 per-player session buildUI hooks must exist");
+
+        // 5. CS-H1 non-mixin dirty-marking handler marks tile dirty on slot edits.
+        final int[] dirtyCount = {0};
+        final TileEntity trackingTile = new TileEntity() {
+            @Override
+            public void markDirty() {
+                dirtyCount[0]++;
+            }
+        };
+        final ItemStackHandler dirtyHandler = CraftingStationModHelper.createDirtyMarkingInputHandler(9, trackingTile);
+        dirtyHandler.setStackInSlot(0, new ItemStack(plankItem, 1));
+        assertEquals(1, dirtyCount[0], "CS-H1 dirty-marking handler must invoke tile.markDirty() on contents change");
     }
 
     // =========================================================================
