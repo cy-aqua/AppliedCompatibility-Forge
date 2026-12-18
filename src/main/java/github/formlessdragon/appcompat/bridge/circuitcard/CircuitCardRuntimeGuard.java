@@ -28,6 +28,9 @@ import net.minecraft.world.World;
 import net.minecraftforge.fml.common.registry.ForgeRegistries;
 import org.jetbrains.annotations.Nullable;
 
+import java.lang.invoke.MethodHandle;
+import java.lang.invoke.MethodHandles;
+import java.lang.invoke.MethodType;
 import java.lang.ref.Reference;
 import java.lang.ref.ReferenceQueue;
 import java.lang.ref.WeakReference;
@@ -57,6 +60,8 @@ public final class CircuitCardRuntimeGuard {
 
     public static final int NO_CIRCUIT_SENTINEL = GhostCircuitItemStackHandler.NO_CONFIG;
     private static final ResourceLocation CIRCUIT_CARD_ID = new ResourceLocation("ae2gtaddon", "circuit_card");
+    private static final String AE2GTADDON_CIRCUIT_PATTERN_CLASS =
+        "com.formlessDragon.ae2gtaddon.integration.gregtech.GregTechCircuitPatternDetails";
 
     private static final Object MISSING_FIELD_SENTINEL = new Object();
     private static final ConcurrentHashMap<Class<?>, Object> GHOST_HANDLER_FIELD_CACHE = new ConcurrentHashMap<>();
@@ -71,12 +76,12 @@ public final class CircuitCardRuntimeGuard {
     private static volatile java.util.function.UnaryOperator<IPatternDetails> unwrapOverride;
     private static volatile java.util.function.UnaryOperator<IPatternDetails> filterOverride;
     private static volatile boolean findCircuitReflectInit;
-    private static volatile Method ae2gtaddonFindCircuitMethod;
-    private static volatile Method ae2gtaddonFilterMethod;
-    private static volatile Method ae2gtaddonIsFilteredMethod;
-    private static volatile Method ae2gtaddonUnwrapMethod;
-    private static volatile Method ae2gtaddonSetActiveMethod;
-    private static volatile Method ae2gtaddonClearActiveMethod;
+    private static volatile MethodHandle ae2gtaddonFindCircuitHandle;
+    private static volatile MethodHandle ae2gtaddonFilterHandle;
+    private static volatile MethodHandle ae2gtaddonIsFilteredHandle;
+    private static volatile MethodHandle ae2gtaddonUnwrapHandle;
+    private static volatile MethodHandle ae2gtaddonSetActiveHandle;
+    private static volatile MethodHandle ae2gtaddonClearActiveHandle;
     private static volatile boolean pushTargetReflectInit;
     private static volatile Method pushTargetSetMachineTargetsMethod;
     private static volatile Method pushTargetSetExternalTargetsMethod;
@@ -148,8 +153,7 @@ public final class CircuitCardRuntimeGuard {
         }
         // If ae2gtaddon wrapped this pattern in GregTechCircuitPatternDetails, ask its own finder
         // so originalInputs (before filtering) are inspected.
-        if (patternDetails.getClass().getName()
-            .equals("com.formlessDragon.ae2gtaddon.integration.gregtech.GregTechCircuitPatternDetails")) {
+        if (AE2GTADDON_CIRCUIT_PATTERN_CLASS.equals(patternDetails.getClass().getName())) {
             final OptionalInt delegated = invokeAe2GtAddonFindCircuit(patternDetails);
             if (delegated != null) {
                 return delegated;
@@ -329,12 +333,12 @@ public final class CircuitCardRuntimeGuard {
             return patternDetails;
         }
         ensureAe2GtAddonPatternMethods();
-        final Method m = ae2gtaddonFilterMethod;
-        if (m == null) {
+        final MethodHandle h = ae2gtaddonFilterHandle;
+        if (h == null) {
             return patternDetails;
         }
         try {
-            final Object res = m.invoke(null, patternDetails);
+            final Object res = h.invoke(patternDetails);
             return res instanceof IPatternDetails wrapped ? wrapped : patternDetails;
         } catch (final Throwable t) {
             AppliedCompatibility.LOGGER.warn("Failed invoking GregTechCircuitPatternDetails.filterIntegratedCircuits", t);
@@ -353,17 +357,16 @@ public final class CircuitCardRuntimeGuard {
         if (override != null) {
             return override.test(patternDetails);
         }
-        if (patternDetails.getClass().getName()
-            .equals("com.formlessDragon.ae2gtaddon.integration.gregtech.GregTechCircuitPatternDetails")) {
+        if (AE2GTADDON_CIRCUIT_PATTERN_CLASS.equals(patternDetails.getClass().getName())) {
             return true;
         }
         ensureAe2GtAddonPatternMethods();
-        final Method m = ae2gtaddonIsFilteredMethod;
-        if (m == null) {
+        final MethodHandle h = ae2gtaddonIsFilteredHandle;
+        if (h == null) {
             return false;
         }
         try {
-            return Boolean.TRUE.equals(m.invoke(null, patternDetails));
+            return Boolean.TRUE.equals(h.invoke(patternDetails));
         } catch (final Throwable ignored) {
             return false;
         }
@@ -381,12 +384,12 @@ public final class CircuitCardRuntimeGuard {
             return override.apply(patternDetails);
         }
         ensureAe2GtAddonPatternMethods();
-        final Method m = ae2gtaddonUnwrapMethod;
-        if (m == null) {
+        final MethodHandle h = ae2gtaddonUnwrapHandle;
+        if (h == null) {
             return patternDetails;
         }
         try {
-            final Object res = m.invoke(null, patternDetails);
+            final Object res = h.invoke(patternDetails);
             return res instanceof IPatternDetails unwrapped ? unwrapped : patternDetails;
         } catch (final Throwable ignored) {
             return patternDetails;
@@ -470,11 +473,15 @@ public final class CircuitCardRuntimeGuard {
         ensureAe2GtAddonPatternMethods();
         try {
             if (circuitConfig >= 0) {
-                if (ae2gtaddonSetActiveMethod != null) {
-                    ae2gtaddonSetActiveMethod.invoke(null, circuitConfig);
+                final MethodHandle h = ae2gtaddonSetActiveHandle;
+                if (h != null) {
+                    h.invoke(circuitConfig);
                 }
-            } else if (ae2gtaddonClearActiveMethod != null) {
-                ae2gtaddonClearActiveMethod.invoke(null);
+            } else {
+                final MethodHandle h = ae2gtaddonClearActiveHandle;
+                if (h != null) {
+                    h.invoke();
+                }
             }
         } catch (final Throwable ignored) {
             // Optional interop only.
@@ -1100,6 +1107,32 @@ public final class CircuitCardRuntimeGuard {
         return null;
     }
 
+    public static void bindAe2GtAddonPatternHandlesForTesting(@Nullable final Class<?> targetClass) {
+        synchronized (CircuitCardRuntimeGuard.class) {
+            ae2gtaddonFindCircuitHandle = null;
+            ae2gtaddonFilterHandle = null;
+            ae2gtaddonIsFilteredHandle = null;
+            ae2gtaddonUnwrapHandle = null;
+            ae2gtaddonSetActiveHandle = null;
+            ae2gtaddonClearActiveHandle = null;
+            if (targetClass == null) {
+                findCircuitReflectInit = false;
+                return;
+            }
+            bindAe2GtAddonPatternHandles(targetClass);
+            findCircuitReflectInit = true;
+        }
+    }
+
+    public static boolean areAllAe2GtAddonPatternHandlesBoundForTesting() {
+        return ae2gtaddonFindCircuitHandle != null
+            && ae2gtaddonFilterHandle != null
+            && ae2gtaddonIsFilteredHandle != null
+            && ae2gtaddonUnwrapHandle != null
+            && ae2gtaddonSetActiveHandle != null
+            && ae2gtaddonClearActiveHandle != null;
+    }
+
     private static void ensureAe2GtAddonPatternMethods() {
         if (findCircuitReflectInit) {
             return;
@@ -1110,14 +1143,11 @@ public final class CircuitCardRuntimeGuard {
             }
             try {
                 final Class<?> cls = Class.forName(
-                    "com.formlessDragon.ae2gtaddon.integration.gregtech.GregTechCircuitPatternDetails"
+                    AE2GTADDON_CIRCUIT_PATTERN_CLASS,
+                    false,
+                    CircuitCardRuntimeGuard.class.getClassLoader()
                 );
-                ae2gtaddonFindCircuitMethod = cls.getMethod("findCircuitConfiguration", IPatternDetails.class);
-                ae2gtaddonFilterMethod = cls.getMethod("filterIntegratedCircuits", IPatternDetails.class);
-                ae2gtaddonIsFilteredMethod = cls.getMethod("isFiltered", IPatternDetails.class);
-                ae2gtaddonUnwrapMethod = cls.getMethod("unwrap", IPatternDetails.class);
-                ae2gtaddonSetActiveMethod = cls.getMethod("setActiveCircuitConfiguration", int.class);
-                ae2gtaddonClearActiveMethod = cls.getMethod("clearActiveCircuitConfiguration");
+                bindAe2GtAddonPatternHandles(cls);
             } catch (final Throwable t) {
                 AppliedCompatibility.LOGGER.warn("Unable to bind GregTechCircuitPatternDetails methods", t);
             } finally {
@@ -1126,15 +1156,61 @@ public final class CircuitCardRuntimeGuard {
         }
     }
 
+    /**
+     * Binds {@code GregTechCircuitPatternDetails}'s static methods via
+     * {@link MethodHandles.Lookup#findStatic} rather than {@link Class#getMethod}.
+     * <p>
+     * {@link Class#getMethod} calls HotSpot's native {@code Class.getDeclaredMethods0}, which
+     * eagerly resolves the parameter/return types of every declared method on the class—including
+     * {@code getTooltip(World, net.minecraft.client.util.ITooltipFlag)}—and fails with
+     * {@link NoClassDefFoundError} on a dedicated server where {@code ITooltipFlag} does not exist.
+     */
+    private static void bindAe2GtAddonPatternHandles(final Class<?> cls) {
+        final MethodHandles.Lookup lookup = MethodHandles.publicLookup();
+        ae2gtaddonFindCircuitHandle = findStaticHandle(
+            lookup, cls, "findCircuitConfiguration", MethodType.methodType(OptionalInt.class, IPatternDetails.class)
+        );
+        ae2gtaddonFilterHandle = findStaticHandle(
+            lookup, cls, "filterIntegratedCircuits", MethodType.methodType(IPatternDetails.class, IPatternDetails.class)
+        );
+        ae2gtaddonIsFilteredHandle = findStaticHandle(
+            lookup, cls, "isFiltered", MethodType.methodType(boolean.class, IPatternDetails.class)
+        );
+        ae2gtaddonUnwrapHandle = findStaticHandle(
+            lookup, cls, "unwrap", MethodType.methodType(IPatternDetails.class, IPatternDetails.class)
+        );
+        ae2gtaddonSetActiveHandle = findStaticHandle(
+            lookup, cls, "setActiveCircuitConfiguration", MethodType.methodType(void.class, int.class)
+        );
+        ae2gtaddonClearActiveHandle = findStaticHandle(
+            lookup, cls, "clearActiveCircuitConfiguration", MethodType.methodType(void.class)
+        );
+    }
+
+    @Nullable
+    private static MethodHandle findStaticHandle(final MethodHandles.Lookup lookup,
+                                                 final Class<?> cls,
+                                                 final String name,
+                                                 final MethodType type) {
+        try {
+            return lookup.findStatic(cls, name, type);
+        } catch (final Throwable t) {
+            AppliedCompatibility.LOGGER.warn(
+                "Unable to bind {}.{}{}", cls.getName(), name, type.toMethodDescriptorString(), t
+            );
+            return null;
+        }
+    }
+
     @Nullable
     private static OptionalInt invokeAe2GtAddonFindCircuit(final IPatternDetails patternDetails) {
         ensureAe2GtAddonPatternMethods();
-        final Method m = ae2gtaddonFindCircuitMethod;
-        if (m == null) {
+        final MethodHandle h = ae2gtaddonFindCircuitHandle;
+        if (h == null) {
             return null;
         }
         try {
-            final Object res = m.invoke(null, patternDetails);
+            final Object res = h.invoke(patternDetails);
             return res instanceof OptionalInt opt ? opt : null;
         } catch (final Throwable t) {
             return null;

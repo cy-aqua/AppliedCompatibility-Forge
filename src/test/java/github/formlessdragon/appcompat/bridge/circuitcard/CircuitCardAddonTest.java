@@ -34,7 +34,9 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.objectweb.asm.ClassReader;
 import org.objectweb.asm.ClassVisitor;
+import org.objectweb.asm.ClassWriter;
 import org.objectweb.asm.FieldVisitor;
+import org.objectweb.asm.Label;
 import org.objectweb.asm.MethodVisitor;
 import org.objectweb.asm.Opcodes;
 import sun.misc.Unsafe;
@@ -77,6 +79,8 @@ class CircuitCardAddonTest {
         CircuitCardMixinPlugin.setModLoadedSupplierForTesting(null);
         CircuitEncodingPreferenceStore.resetForTesting(null);
         CircuitCardRuntimeGuard.setTestOverrides(null, null);
+        CircuitCardRuntimeGuard.setCircuitPatternAdapterOverridesForTesting(null, null, null);
+        CircuitCardRuntimeGuard.bindAe2GtAddonPatternHandlesForTesting(null);
         CircuitCardRuntimeGuard.clearAllPendingSendBindingsForTesting();
         CircuitCardExecutionContext.clearAllForTesting();
     }
@@ -987,6 +991,318 @@ class CircuitCardAddonTest {
             "sendStacksOut()Z->" + fastutilListOwner + ".set(ILjava/lang/Object;)Ljava/lang/Object;",
             0
         ));
+    }
+
+    @Test
+    void dedicatedServerMissingITooltipFlagBindsAndFiltersViaMethodHandles() throws Exception {
+        final String targetName = "com.formlessDragon.ae2gtaddon.integration.gregtech.GregTechCircuitPatternDetails";
+        final byte[] syntheticBytes = generateSyntheticCircuitPatternDetailsWithClientTooltip(targetName);
+        final ClassLoader serverLoader = new MissingITooltipFlagClassLoader(
+            CircuitCardAddonTest.class.getClassLoader(), targetName, syntheticBytes
+        );
+        final Class<?> serverCls = Class.forName(targetName, false, serverLoader);
+
+        // Reproduce the exact DedicatedServer failure mode of Class.getMethod / Class.getDeclaredMethod:
+        // HotSpot's native Class.getDeclaredMethods0 eagerly resolves getTooltip(World, ITooltipFlag).
+        final NoClassDefFoundError getMethodErr = assertThrows(
+            NoClassDefFoundError.class,
+            () -> serverCls.getMethod("findCircuitConfiguration", IPatternDetails.class)
+        );
+        assertTrue(
+            getMethodErr.getMessage() != null && getMethodErr.getMessage().contains("ITooltipFlag"),
+            "Expected NoClassDefFoundError for ITooltipFlag, got: " + getMethodErr
+        );
+        assertThrows(
+            NoClassDefFoundError.class,
+            () -> serverCls.getDeclaredMethod("filterIntegratedCircuits", IPatternDetails.class)
+        );
+
+        // MethodHandles.publicLookup().findStatic resolves each static method without scanning getTooltip.
+        CircuitCardRuntimeGuard.bindAe2GtAddonPatternHandlesForTesting(serverCls);
+        assertTrue(
+            CircuitCardRuntimeGuard.areAllAe2GtAddonPatternHandlesBoundForTesting(),
+            "All 6 GregTechCircuitPatternDetails static handles must bind without ITooltipFlag"
+        );
+
+        final FakeKey itemA = new FakeKey("gt:iron_ingot");
+        final FakeKey itemB = new FakeKey("gt:redstone");
+        final FakeKey circuit5 = new FakeKey("gt:circuit_5");
+        CircuitCardRuntimeGuard.setTestOverrides(null, key -> key.equals(circuit5));
+
+        final IPatternDetails raw3 = new Fake3InputPattern(itemA, itemB, circuit5);
+        final IPatternDetails filtered = CircuitCardRuntimeGuard.filterIntegratedCircuits(raw3);
+        assertNotEquals(raw3, filtered, "filterIntegratedCircuits must wrap circuit pattern on dedicated server");
+        assertEquals(targetName, filtered.getClass().getName());
+        assertEquals(0, filtered.getInputs().length);
+        assertTrue(CircuitCardRuntimeGuard.isFilteredCircuitPattern(filtered));
+        assertTrue(CircuitCardRuntimeGuard.unwrapCircuitPattern(filtered) == raw3);
+        assertEquals(OptionalInt.of(5), CircuitCardRuntimeGuard.findPatternCircuitConfiguration(filtered));
+
+        CircuitCardRuntimeGuard.syncAe2GtAddonActiveCircuit(17);
+        final Field activeField = serverCls.getDeclaredField("lastActiveCircuit");
+        assertEquals(17, activeField.getInt(null));
+        CircuitCardRuntimeGuard.syncAe2GtAddonActiveCircuit(CircuitCardRuntimeGuard.NO_CIRCUIT_SENTINEL);
+        assertEquals(-1, activeField.getInt(null));
+    }
+
+    @Test
+    void dedicatedServerMissingITooltipFlagBindsRealAe2GtAddonClassWhenPresent() throws Exception {
+        final Path addonJar = Paths.get(
+            "../gtlite-minimal-test/stage5/full/mods/ae2gtaddon-1.1.0-java21.jar"
+        );
+        if (!Files.isRegularFile(addonJar)) {
+            return;
+        }
+        final String targetName = "com.formlessDragon.ae2gtaddon.integration.gregtech.GregTechCircuitPatternDetails";
+        final String entryName = targetName.replace('.', '/') + ".class";
+        final byte[] classBytes;
+        try (JarFile jf = new JarFile(addonJar.toFile())) {
+            final JarEntry entry = jf.getJarEntry(entryName);
+            assertTrue(entry != null, "Missing GregTechCircuitPatternDetails.class in ae2gtaddon jar");
+            try (InputStream is = jf.getInputStream(entry)) {
+                classBytes = is.readAllBytes();
+            }
+        }
+
+        final ClassLoader serverLoader = new MissingITooltipFlagClassLoader(
+            CircuitCardAddonTest.class.getClassLoader(), targetName, classBytes
+        );
+        final Class<?> realCls = Class.forName(targetName, false, serverLoader);
+
+        final NoClassDefFoundError getMethodErr = assertThrows(
+            NoClassDefFoundError.class,
+            () -> realCls.getMethod("findCircuitConfiguration", IPatternDetails.class)
+        );
+        assertTrue(
+            getMethodErr.getMessage() != null && getMethodErr.getMessage().contains("ITooltipFlag"),
+            "Expected NoClassDefFoundError for ITooltipFlag on real GregTechCircuitPatternDetails, got: " + getMethodErr
+        );
+
+        CircuitCardRuntimeGuard.bindAe2GtAddonPatternHandlesForTesting(realCls);
+        assertTrue(
+            CircuitCardRuntimeGuard.areAllAe2GtAddonPatternHandlesBoundForTesting(),
+            "All 6 real GregTechCircuitPatternDetails static handles must bind without ITooltipFlag"
+        );
+
+        // Exercise ThreadLocal static handles on the real class without loading ITooltipFlag.
+        CircuitCardRuntimeGuard.syncAe2GtAddonActiveCircuit(9);
+        CircuitCardRuntimeGuard.syncAe2GtAddonActiveCircuit(CircuitCardRuntimeGuard.NO_CIRCUIT_SENTINEL);
+    }
+
+    private static final class MissingITooltipFlagClassLoader extends ClassLoader {
+        private final String targetName;
+        private final byte[] targetBytes;
+
+        private MissingITooltipFlagClassLoader(final ClassLoader parent,
+                                               final String targetName,
+                                               final byte[] targetBytes) {
+            super(parent);
+            this.targetName = targetName;
+            this.targetBytes = targetBytes;
+        }
+
+        @Override
+        protected Class<?> loadClass(final String name, final boolean resolve) throws ClassNotFoundException {
+            if ("net.minecraft.client.util.ITooltipFlag".equals(name)) {
+                throw new ClassNotFoundException("Simulated DedicatedServer missing client class: " + name);
+            }
+            if (this.targetName.equals(name)) {
+                Class<?> c = findLoadedClass(name);
+                if (c == null) {
+                    c = defineClass(name, this.targetBytes, 0, this.targetBytes.length);
+                }
+                if (resolve) {
+                    resolveClass(c);
+                }
+                return c;
+            }
+            return super.loadClass(name, resolve);
+        }
+    }
+
+    private static byte[] generateSyntheticCircuitPatternDetailsWithClientTooltip(final String binaryName) {
+        final String internal = binaryName.replace('.', '/');
+        final String iPattern = "ae2/api/crafting/IPatternDetails";
+        final String iPatternDesc = "L" + iPattern + ";";
+        final ClassWriter cw = new ClassWriter(ClassWriter.COMPUTE_FRAMES | ClassWriter.COMPUTE_MAXS);
+        cw.visit(
+            Opcodes.V21,
+            Opcodes.ACC_PUBLIC | Opcodes.ACC_FINAL | Opcodes.ACC_SUPER,
+            internal,
+            null,
+            "java/lang/Object",
+            new String[] { iPattern }
+        );
+        cw.visitField(Opcodes.ACC_PRIVATE | Opcodes.ACC_FINAL, "delegate", iPatternDesc, null, null).visitEnd();
+        cw.visitField(Opcodes.ACC_PUBLIC | Opcodes.ACC_STATIC, "lastActiveCircuit", "I", null, Integer.valueOf(-99))
+            .visitEnd();
+
+        // public <init>(IPatternDetails delegate)
+        MethodVisitor mv = cw.visitMethod(Opcodes.ACC_PUBLIC, "<init>", "(" + iPatternDesc + ")V", null, null);
+        mv.visitCode();
+        mv.visitVarInsn(Opcodes.ALOAD, 0);
+        mv.visitMethodInsn(Opcodes.INVOKESPECIAL, "java/lang/Object", "<init>", "()V", false);
+        mv.visitVarInsn(Opcodes.ALOAD, 0);
+        mv.visitVarInsn(Opcodes.ALOAD, 1);
+        mv.visitFieldInsn(Opcodes.PUTFIELD, internal, "delegate", iPatternDesc);
+        mv.visitInsn(Opcodes.RETURN);
+        mv.visitMaxs(0, 0);
+        mv.visitEnd();
+
+        // public PatternDetailsTooltip getTooltip(World, net.minecraft.client.util.ITooltipFlag)
+        mv = cw.visitMethod(
+            Opcodes.ACC_PUBLIC,
+            "getTooltip",
+            "(Lnet/minecraft/world/World;Lnet/minecraft/client/util/ITooltipFlag;)Lae2/api/crafting/PatternDetailsTooltip;",
+            null,
+            null
+        );
+        mv.visitCode();
+        mv.visitInsn(Opcodes.ACONST_NULL);
+        mv.visitInsn(Opcodes.ARETURN);
+        mv.visitMaxs(0, 0);
+        mv.visitEnd();
+
+        // public AEItemKey getDefinition()
+        mv = cw.visitMethod(Opcodes.ACC_PUBLIC, "getDefinition", "()Lae2/api/stacks/AEItemKey;", null, null);
+        mv.visitCode();
+        mv.visitVarInsn(Opcodes.ALOAD, 0);
+        mv.visitFieldInsn(Opcodes.GETFIELD, internal, "delegate", iPatternDesc);
+        mv.visitMethodInsn(Opcodes.INVOKEINTERFACE, iPattern, "getDefinition", "()Lae2/api/stacks/AEItemKey;", true);
+        mv.visitInsn(Opcodes.ARETURN);
+        mv.visitMaxs(0, 0);
+        mv.visitEnd();
+
+        // public IPatternDetails$IInput[] getInputs() -> empty array (circuit filtered)
+        mv = cw.visitMethod(
+            Opcodes.ACC_PUBLIC, "getInputs", "()[Lae2/api/crafting/IPatternDetails$IInput;", null, null
+        );
+        mv.visitCode();
+        mv.visitInsn(Opcodes.ICONST_0);
+        mv.visitTypeInsn(Opcodes.ANEWARRAY, "ae2/api/crafting/IPatternDetails$IInput");
+        mv.visitInsn(Opcodes.ARETURN);
+        mv.visitMaxs(0, 0);
+        mv.visitEnd();
+
+        // public List getOutputs()
+        mv = cw.visitMethod(Opcodes.ACC_PUBLIC, "getOutputs", "()Ljava/util/List;", null, null);
+        mv.visitCode();
+        mv.visitVarInsn(Opcodes.ALOAD, 0);
+        mv.visitFieldInsn(Opcodes.GETFIELD, internal, "delegate", iPatternDesc);
+        mv.visitMethodInsn(Opcodes.INVOKEINTERFACE, iPattern, "getOutputs", "()Ljava/util/List;", true);
+        mv.visitInsn(Opcodes.ARETURN);
+        mv.visitMaxs(0, 0);
+        mv.visitEnd();
+
+        // public static OptionalInt findCircuitConfiguration(IPatternDetails) -> OptionalInt.of(5)
+        mv = cw.visitMethod(
+            Opcodes.ACC_PUBLIC | Opcodes.ACC_STATIC,
+            "findCircuitConfiguration",
+            "(" + iPatternDesc + ")Ljava/util/OptionalInt;",
+            null,
+            null
+        );
+        mv.visitCode();
+        mv.visitInsn(Opcodes.ICONST_5);
+        mv.visitMethodInsn(Opcodes.INVOKESTATIC, "java/util/OptionalInt", "of", "(I)Ljava/util/OptionalInt;", false);
+        mv.visitInsn(Opcodes.ARETURN);
+        mv.visitMaxs(0, 0);
+        mv.visitEnd();
+
+        // public static IPatternDetails filterIntegratedCircuits(IPatternDetails)
+        mv = cw.visitMethod(
+            Opcodes.ACC_PUBLIC | Opcodes.ACC_STATIC,
+            "filterIntegratedCircuits",
+            "(" + iPatternDesc + ")" + iPatternDesc,
+            null,
+            null
+        );
+        mv.visitCode();
+        final Label wrapLabel = new Label();
+        mv.visitVarInsn(Opcodes.ALOAD, 0);
+        mv.visitTypeInsn(Opcodes.INSTANCEOF, internal);
+        mv.visitJumpInsn(Opcodes.IFEQ, wrapLabel);
+        mv.visitVarInsn(Opcodes.ALOAD, 0);
+        mv.visitInsn(Opcodes.ARETURN);
+        mv.visitLabel(wrapLabel);
+        mv.visitTypeInsn(Opcodes.NEW, internal);
+        mv.visitInsn(Opcodes.DUP);
+        mv.visitVarInsn(Opcodes.ALOAD, 0);
+        mv.visitMethodInsn(Opcodes.INVOKESPECIAL, internal, "<init>", "(" + iPatternDesc + ")V", false);
+        mv.visitInsn(Opcodes.ARETURN);
+        mv.visitMaxs(0, 0);
+        mv.visitEnd();
+
+        // public static boolean isFiltered(IPatternDetails)
+        mv = cw.visitMethod(
+            Opcodes.ACC_PUBLIC | Opcodes.ACC_STATIC,
+            "isFiltered",
+            "(" + iPatternDesc + ")Z",
+            null,
+            null
+        );
+        mv.visitCode();
+        mv.visitVarInsn(Opcodes.ALOAD, 0);
+        mv.visitTypeInsn(Opcodes.INSTANCEOF, internal);
+        mv.visitInsn(Opcodes.IRETURN);
+        mv.visitMaxs(0, 0);
+        mv.visitEnd();
+
+        // public static IPatternDetails unwrap(IPatternDetails)
+        mv = cw.visitMethod(
+            Opcodes.ACC_PUBLIC | Opcodes.ACC_STATIC,
+            "unwrap",
+            "(" + iPatternDesc + ")" + iPatternDesc,
+            null,
+            null
+        );
+        mv.visitCode();
+        final Label passthroughLabel = new Label();
+        mv.visitVarInsn(Opcodes.ALOAD, 0);
+        mv.visitTypeInsn(Opcodes.INSTANCEOF, internal);
+        mv.visitJumpInsn(Opcodes.IFEQ, passthroughLabel);
+        mv.visitVarInsn(Opcodes.ALOAD, 0);
+        mv.visitTypeInsn(Opcodes.CHECKCAST, internal);
+        mv.visitFieldInsn(Opcodes.GETFIELD, internal, "delegate", iPatternDesc);
+        mv.visitInsn(Opcodes.ARETURN);
+        mv.visitLabel(passthroughLabel);
+        mv.visitVarInsn(Opcodes.ALOAD, 0);
+        mv.visitInsn(Opcodes.ARETURN);
+        mv.visitMaxs(0, 0);
+        mv.visitEnd();
+
+        // public static void setActiveCircuitConfiguration(int)
+        mv = cw.visitMethod(
+            Opcodes.ACC_PUBLIC | Opcodes.ACC_STATIC,
+            "setActiveCircuitConfiguration",
+            "(I)V",
+            null,
+            null
+        );
+        mv.visitCode();
+        mv.visitVarInsn(Opcodes.ILOAD, 0);
+        mv.visitFieldInsn(Opcodes.PUTSTATIC, internal, "lastActiveCircuit", "I");
+        mv.visitInsn(Opcodes.RETURN);
+        mv.visitMaxs(0, 0);
+        mv.visitEnd();
+
+        // public static void clearActiveCircuitConfiguration()
+        mv = cw.visitMethod(
+            Opcodes.ACC_PUBLIC | Opcodes.ACC_STATIC,
+            "clearActiveCircuitConfiguration",
+            "()V",
+            null,
+            null
+        );
+        mv.visitCode();
+        mv.visitInsn(Opcodes.ICONST_M1);
+        mv.visitFieldInsn(Opcodes.PUTSTATIC, internal, "lastActiveCircuit", "I");
+        mv.visitInsn(Opcodes.RETURN);
+        mv.visitMaxs(0, 0);
+        mv.visitEnd();
+
+        cw.visitEnd();
+        return cw.toByteArray();
     }
 
     private record FakePendingSend(String itemId, long amount, EnumFacing direction) {
