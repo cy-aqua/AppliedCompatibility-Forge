@@ -40,9 +40,6 @@ public final class CircuitCardAbiBridge {
     private static volatile Method updateExtendedSlotsMethod;
     private static volatile Method updateClientCraftingRecipeMethod;
 
-    private static volatile boolean circuitImportModeClassResolved;
-    private static volatile Class<?> circuitImportModeClass;
-
     private static final String EXTENDED_PROVIDER_HOST_FIELD = "val$host";
     private static final String GET_ENCODED_PATTERN_METHOD = "getEncodedPattern";
     private static final String SET_ENCODED_PATTERN_METHOD = "setEncodedPattern";
@@ -333,17 +330,17 @@ public final class CircuitCardAbiBridge {
     }
 
     /**
-     * Fallback HEI transfer circuit filter for standard {@code ContainerPatternEncodingTerm} when
-     * {@code ae2gtaddon.mixins.json} was not loaded by Forge/MixinBooter (so the container does
-     * not implement {@code ProcessingPatternCircuitImportMode}).
+     * Enforces the persisted client circuit toggle during standard
+     * {@code ContainerPatternEncodingTerm} / {@code ContainerPEATerm} HEI processing transfers.
+     * <p>
+     * Uses {@link CircuitEncodingPreferenceStore#isIgnoreCircuit()} directly so filtering works
+     * identically when {@code ae2gtaddon.mixins.json} did not load, when it loaded completely
+     * (idempotent with {@code ae2gtaddon}'s own filter because {@link CircuitCardUiHelper} keeps
+     * the preference store synced on every click), and in any split-brain state where
+     * {@code MixinContainerPatternEncodingTerm} applied without {@code MixinProcessingEncodingPanel}.
      */
     public static void filterStandardTerminalHeiTransferIfNeeded(@Nullable final PatternRecipeTransferEvent event) {
         if (event == null || event.getMode() != EncodingMode.PROCESSING) {
-            return;
-        }
-        final Object container = event.getContainer();
-        if (container != null && isInstanceOfCircuitImportMode(container)) {
-            // ae2gtaddon's own mixin is active and already handled this event.
             return;
         }
         if (!CircuitEncodingPreferenceStore.isIgnoreCircuit()) {
@@ -378,26 +375,6 @@ public final class CircuitCardAbiBridge {
                 it.remove();
             }
         }
-    }
-
-    private static boolean isInstanceOfCircuitImportMode(final Object container) {
-        if (!circuitImportModeClassResolved) {
-            synchronized (CircuitCardAbiBridge.class) {
-                if (!circuitImportModeClassResolved) {
-                    try {
-                        circuitImportModeClass = Class.forName(
-                            "com.formlessDragon.ae2gtaddon.integration.hei.ProcessingPatternCircuitImportMode"
-                        );
-                    } catch (final Throwable ignored) {
-                        circuitImportModeClass = null;
-                    } finally {
-                        circuitImportModeClassResolved = true;
-                    }
-                }
-            }
-        }
-        final Class<?> iface = circuitImportModeClass;
-        return iface != null && iface.isInstance(container);
     }
 
     private static void ensureExtendedContainerReflection(final Class<?> containerClass) {

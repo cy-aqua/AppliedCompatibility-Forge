@@ -1,5 +1,7 @@
 package github.formlessdragon.appcompat.bridge.circuitcard;
 
+import ae2.api.client.PatternRecipeTransferEvent;
+import ae2.api.client.PatternRecipeTransferSlot;
 import ae2.api.config.Actionable;
 import ae2.api.config.PatternProviderInsertionMode;
 import ae2.api.crafting.IPatternDetails;
@@ -7,10 +9,13 @@ import ae2.api.implementations.blockentities.ICraftingMachine;
 import ae2.api.implementations.blockentities.PatternContainerGroup;
 import ae2.api.stacks.AEKey;
 import ae2.api.stacks.AEKeyType;
+import ae2.api.stacks.GenericStack;
 import ae2.api.stacks.KeyCounter;
 import ae2.client.gui.Icon;
 import ae2.client.gui.widgets.ToggleButton;
+import ae2.container.me.patternencode.ContainerPatternEncodingTerm;
 import ae2.helpers.patternprovider.PatternProviderTarget;
+import ae2.parts.encoding.EncodingMode;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
@@ -39,6 +44,13 @@ import org.objectweb.asm.FieldVisitor;
 import org.objectweb.asm.Label;
 import org.objectweb.asm.MethodVisitor;
 import org.objectweb.asm.Opcodes;
+import org.objectweb.asm.tree.AbstractInsnNode;
+import org.objectweb.asm.tree.AnnotationNode;
+import org.objectweb.asm.tree.ClassNode;
+import org.objectweb.asm.tree.InsnList;
+import org.objectweb.asm.tree.MethodInsnNode;
+import org.objectweb.asm.tree.MethodNode;
+import org.objectweb.asm.tree.VarInsnNode;
 import sun.misc.Unsafe;
 
 import java.io.InputStream;
@@ -1087,6 +1099,313 @@ class CircuitCardAddonTest {
         // Exercise ThreadLocal static handles on the real class without loading ITooltipFlag.
         CircuitCardRuntimeGuard.syncAe2GtAddonActiveCircuit(9);
         CircuitCardRuntimeGuard.syncAe2GtAddonActiveCircuit(CircuitCardRuntimeGuard.NO_CIRCUIT_SENTINEL);
+    }
+
+    @Test
+    void heiPatternInputFilterHandlerMixinInjectsAtEveryReturnAndFiltersNonAssemblyLineRecipes() throws Exception {
+        // 1. Verify MixinCircuitCardHeiPatternInputFilterHandler uses @At("RETURN"), NOT @At("TAIL").
+        final ClassNode mixinNode = readOwnClassNode(
+            "github/formlessdragon/appcompat/mixin/circuitcard/MixinCircuitCardHeiPatternInputFilterHandler.class"
+        );
+        boolean foundInject = false;
+        for (int i = 0; i < mixinNode.methods.size(); i++) {
+            final MethodNode mn = mixinNode.methods.get(i);
+            if (!"appcompat$applyStandardTerminalCircuitToggle".equals(mn.name)) {
+                continue;
+            }
+            assertTrue(mn.visibleAnnotations != null, "Expected @Inject annotation on mixin handler");
+            for (int j = 0; j < mn.visibleAnnotations.size(); j++) {
+                final AnnotationNode ann = mn.visibleAnnotations.get(j);
+                if (!"Lorg/spongepowered/asm/mixin/injection/Inject;".equals(ann.desc)) {
+                    continue;
+                }
+                foundInject = true;
+                final List<?> atList = (List<?>) getAnnotationValue(ann, "at");
+                assertTrue(atList != null && !atList.isEmpty(), "Expected @At entries on @Inject");
+                for (int k = 0; k < atList.size(); k++) {
+                    final AnnotationNode atAnn = (AnnotationNode) atList.get(k);
+                    final Object atValue = getAnnotationValue(atAnn, "value");
+                    assertEquals(
+                        "RETURN",
+                        atValue,
+                        "MixinCircuitCardHeiPatternInputFilterHandler must use @At(\"RETURN\") to cover early returns"
+                    );
+                }
+            }
+        }
+        assertTrue(foundInject, "Missing @Inject on appcompat$applyStandardTerminalCircuitToggle");
+
+        // 2. Verify real HeiPatternInputFilterHandler bytecode has >= 3 RETURN opcodes (including early return)
+        //    and simulate Mixin @At("RETURN") weaving directly on real ae2gtaddon bytecode.
+        final Path addonJar = Paths.get(
+            "../gtlite-minimal-test/stage5/full/mods/ae2gtaddon-1.1.0-java21.jar"
+        );
+        final FakeKey circuit5 = new FakeKey("gt_circuit_5");
+        final FakeKey ironIngot = new FakeKey("iron_ingot");
+        final FakeKey altDust = new FakeKey("iron_dust");
+        CircuitCardRuntimeGuard.setTestOverrides(null, key -> circuit5.equals(key));
+        final Path prefFile = tempDir.resolve("appcompat-client-hei.properties");
+        CircuitEncodingPreferenceStore.resetForTesting(prefFile);
+
+        final Field unsafeField = Unsafe.class.getDeclaredField("theUnsafe");
+        unsafeField.setAccessible(true);
+        final Unsafe unsafe = (Unsafe) unsafeField.get(null);
+        final ContainerPatternEncodingTerm standardContainer =
+            (ContainerPatternEncodingTerm) unsafe.allocateInstance(ContainerPatternEncodingTerm.class);
+
+        if (Files.isRegularFile(addonJar)) {
+            final Map<String, byte[]> jarClasses = new HashMap<>();
+            final String handlerName = "com.formlessDragon.ae2gtaddon.client.handler.HeiPatternInputFilterHandler";
+            final String utilName = "com.formlessDragon.ae2gtaddon.util.Util";
+            final String modeIfaceName = "com.formlessDragon.ae2gtaddon.integration.hei.ProcessingPatternCircuitImportMode";
+            try (JarFile jf = new JarFile(addonJar.toFile())) {
+                jarClasses.put(utilName, readJarClassBytes(jf, utilName));
+                jarClasses.put(modeIfaceName, readJarClassBytes(jf, modeIfaceName));
+                final byte[] rawHandler = readJarClassBytes(jf, handlerName);
+                final ClassNode handlerNode = new ClassNode(Opcodes.ASM9);
+                new ClassReader(rawHandler).accept(handlerNode, 0);
+
+                MethodNode targetMethod = null;
+                for (int i = 0; i < handlerNode.methods.size(); i++) {
+                    final MethodNode m = handlerNode.methods.get(i);
+                    if ("onPatternRecipeTransfer".equals(m.name)
+                        && "(Lae2/api/client/PatternRecipeTransferEvent;)V".equals(m.desc)) {
+                        targetMethod = m;
+                        break;
+                    }
+                }
+                assertTrue(targetMethod != null, "Missing onPatternRecipeTransfer in real HeiPatternInputFilterHandler");
+
+                int returnCount = 0;
+                final List<AbstractInsnNode> returns = new ArrayList<>();
+                for (AbstractInsnNode insn = targetMethod.instructions.getFirst();
+                     insn != null;
+                     insn = insn.getNext()) {
+                    if (insn.getOpcode() == Opcodes.RETURN) {
+                        returnCount++;
+                        returns.add(insn);
+                    }
+                }
+                assertTrue(
+                    returnCount >= 3,
+                    "Expected >= 3 RETURN opcodes (non-processing, non-assembly-line early return, final), got "
+                        + returnCount
+                );
+
+                // Weave @At("RETURN") hook before every RETURN instruction, mirroring Mixin @At("RETURN").
+                for (int i = 0; i < returns.size(); i++) {
+                    final InsnList hook = new InsnList();
+                    hook.add(new VarInsnNode(Opcodes.ALOAD, 1));
+                    hook.add(new MethodInsnNode(
+                        Opcodes.INVOKESTATIC,
+                        "github/formlessdragon/appcompat/bridge/circuitcard/CircuitCardAbiBridge",
+                        "filterStandardTerminalHeiTransferIfNeeded",
+                        "(Lae2/api/client/PatternRecipeTransferEvent;)V",
+                        false
+                    ));
+                    targetMethod.instructions.insertBefore(returns.get(i), hook);
+                }
+
+                final ClassWriter cw = new ClassWriter(ClassWriter.COMPUTE_MAXS);
+                handlerNode.accept(cw);
+                jarClasses.put(handlerName, cw.toByteArray());
+            }
+
+            final InMemoryClassLoader loader = new InMemoryClassLoader(
+                CircuitCardAddonTest.class.getClassLoader(), jarClasses
+            );
+            final Class<?> wovenHandlerClass = Class.forName(handlerName, true, loader);
+            final Object handlerInstance = wovenHandlerClass.getDeclaredConstructor().newInstance();
+            final Method onTransfer = wovenHandlerClass.getMethod(
+                "onPatternRecipeTransfer", PatternRecipeTransferEvent.class
+            );
+
+            // (a) Green (ignoreCircuit == false): non-Assembly-Line GT recipe keeps programmed circuit.
+            CircuitEncodingPreferenceStore.setIgnoreCircuit(false);
+            final PatternRecipeTransferSlot keepCircuitSlot =
+                new PatternRecipeTransferSlot(0, new GenericStack(circuit5, 1L));
+            final PatternRecipeTransferSlot keepMaterialSlot =
+                new PatternRecipeTransferSlot(1, new GenericStack(ironIngot, 4L), List.of(ironIngot, circuit5, altDust));
+            final PatternRecipeTransferEvent greenEvent = new PatternRecipeTransferEvent(
+                standardContainer, EncodingMode.PROCESSING, "gregtech:assembler", "Assembler",
+                null, List.of(keepCircuitSlot, keepMaterialSlot), List.of()
+            );
+            onTransfer.invoke(handlerInstance, greenEvent);
+            assertFalse(keepCircuitSlot.isEmpty(), "Green toggle must preserve programmed circuit slot");
+            assertEquals(circuit5, keepCircuitSlot.getStack().what());
+            assertTrue(keepMaterialSlot.getCandidates().contains(circuit5));
+
+            // (b) Red (ignoreCircuit == true): hits offset-63 early return for non-Assembly-Line GT recipe,
+            //     and @At("RETURN") hook MUST still strip circuit slot and circuit candidates.
+            CircuitEncodingPreferenceStore.setIgnoreCircuit(true);
+            final PatternRecipeTransferSlot dropCircuitSlot =
+                new PatternRecipeTransferSlot(0, new GenericStack(circuit5, 1L));
+            final PatternRecipeTransferSlot dropMaterialSlot =
+                new PatternRecipeTransferSlot(1, new GenericStack(ironIngot, 4L), List.of(ironIngot, circuit5, altDust));
+            final PatternRecipeTransferEvent redEvent = new PatternRecipeTransferEvent(
+                standardContainer, EncodingMode.PROCESSING, "gregtech:assembler", "Assembler",
+                null, List.of(dropCircuitSlot, dropMaterialSlot), List.of()
+            );
+            onTransfer.invoke(handlerInstance, redEvent);
+            assertTrue(dropCircuitSlot.isEmpty(), "Red toggle must clear programmed circuit slot on early return");
+            assertFalse(dropMaterialSlot.isEmpty(), "Non-circuit material slot must remain intact");
+            assertEquals(ironIngot, dropMaterialSlot.getStack().what());
+            assertFalse(dropMaterialSlot.getCandidates().contains(circuit5), "Circuit candidate must be removed");
+            assertTrue(dropMaterialSlot.getCandidates().contains(altDust), "Non-circuit candidate must remain");
+
+            // (c) Crafting mode with Red toggle: unaffected (non-processing early return).
+            final PatternRecipeTransferSlot craftingCircuitSlot =
+                new PatternRecipeTransferSlot(0, new GenericStack(circuit5, 1L));
+            final PatternRecipeTransferEvent craftingEvent = new PatternRecipeTransferEvent(
+                standardContainer, EncodingMode.CRAFTING, "minecraft.crafting", "Crafting",
+                null, List.of(craftingCircuitSlot), List.of()
+            );
+            onTransfer.invoke(handlerInstance, craftingEvent);
+            assertFalse(craftingCircuitSlot.isEmpty(), "Crafting mode transfer must not strip circuits");
+
+            // (d) Split-brain hardening: container implements ProcessingPatternCircuitImportMode with
+            //     ae2gtaddon$ignoreCircuit() == false (e.g. MixinContainerPatternEncodingTerm applied while
+            //     MixinProcessingEncodingPanel was not applied), while preference store is Red (ignoreCircuit == true).
+            final String splitBrainName = "github.formlessdragon.appcompat.bridge.circuitcard.SplitBrainTestContainer";
+            final byte[] splitBrainBytes = generateSplitBrainContainerClass(splitBrainName);
+            final Map<String, byte[]> splitClasses = new HashMap<>(jarClasses);
+            splitClasses.put(splitBrainName, splitBrainBytes);
+            final InMemoryClassLoader splitLoader = new InMemoryClassLoader(
+                CircuitCardAddonTest.class.getClassLoader(), splitClasses
+            );
+            final Class<?> splitContainerClass = Class.forName(splitBrainName, true, splitLoader);
+            final Class<?> splitIface = Class.forName(modeIfaceName, true, splitLoader);
+            final ContainerPatternEncodingTerm splitContainer =
+                (ContainerPatternEncodingTerm) unsafe.allocateInstance(splitContainerClass);
+            assertTrue(splitIface.isInstance(splitContainer), "Split-brain container must implement circuit import mode");
+            assertEquals(Boolean.FALSE, splitIface.getMethod("ae2gtaddon$ignoreCircuit").invoke(splitContainer));
+
+            final Class<?> splitWovenHandlerClass = Class.forName(handlerName, true, splitLoader);
+            final Object splitHandlerInstance = splitWovenHandlerClass.getDeclaredConstructor().newInstance();
+            final Method splitOnTransfer = splitWovenHandlerClass.getMethod(
+                "onPatternRecipeTransfer", PatternRecipeTransferEvent.class
+            );
+
+            CircuitEncodingPreferenceStore.setIgnoreCircuit(true);
+            final PatternRecipeTransferSlot splitCircuitSlot =
+                new PatternRecipeTransferSlot(0, new GenericStack(circuit5, 1L));
+            final PatternRecipeTransferSlot splitMaterialSlot =
+                new PatternRecipeTransferSlot(1, new GenericStack(ironIngot, 2L), List.of(ironIngot, circuit5));
+            final PatternRecipeTransferEvent splitRedEvent = new PatternRecipeTransferEvent(
+                splitContainer, EncodingMode.PROCESSING, "gregtech:chemical_reactor", "Chemical Reactor",
+                null, List.of(splitCircuitSlot, splitMaterialSlot), List.of()
+            );
+            splitOnTransfer.invoke(splitHandlerInstance, splitRedEvent);
+            assertTrue(
+                splitCircuitSlot.isEmpty(),
+                "Split-brain container (ignoreCircuit=false) must still honor Red preference store"
+            );
+            assertFalse(splitMaterialSlot.getCandidates().contains(circuit5));
+
+            CircuitEncodingPreferenceStore.setIgnoreCircuit(false);
+            final PatternRecipeTransferSlot splitGreenCircuitSlot =
+                new PatternRecipeTransferSlot(0, new GenericStack(circuit5, 1L));
+            final PatternRecipeTransferEvent splitGreenEvent = new PatternRecipeTransferEvent(
+                splitContainer, EncodingMode.PROCESSING, "gregtech:chemical_reactor", "Chemical Reactor",
+                null, List.of(splitGreenCircuitSlot), List.of()
+            );
+            splitOnTransfer.invoke(splitHandlerInstance, splitGreenEvent);
+            assertFalse(splitGreenCircuitSlot.isEmpty(), "Split-brain container must preserve circuit when Green");
+        } else {
+            // Direct fallback check even if external stage5 jar is absent.
+            CircuitEncodingPreferenceStore.setIgnoreCircuit(true);
+            final PatternRecipeTransferSlot circuitSlot =
+                new PatternRecipeTransferSlot(0, new GenericStack(circuit5, 1L));
+            final PatternRecipeTransferEvent event = new PatternRecipeTransferEvent(
+                standardContainer, EncodingMode.PROCESSING, "gregtech:assembler", "Assembler",
+                null, List.of(circuitSlot), List.of()
+            );
+            CircuitCardAbiBridge.filterStandardTerminalHeiTransferIfNeeded(event);
+            assertTrue(circuitSlot.isEmpty());
+        }
+    }
+
+    private static ClassNode readOwnClassNode(final String resourcePath) throws Exception {
+        try (InputStream is = CircuitCardAddonTest.class.getClassLoader().getResourceAsStream(resourcePath)) {
+            assertTrue(is != null, "Missing class resource: " + resourcePath);
+            final ClassNode cn = new ClassNode(Opcodes.ASM9);
+            new ClassReader(is.readAllBytes()).accept(cn, 0);
+            return cn;
+        }
+    }
+
+    private static Object getAnnotationValue(final AnnotationNode ann, final String key) {
+        if (ann == null || ann.values == null) {
+            return null;
+        }
+        for (int i = 0; i + 1 < ann.values.size(); i += 2) {
+            if (key.equals(ann.values.get(i))) {
+                return ann.values.get(i + 1);
+            }
+        }
+        return null;
+    }
+
+    private static byte[] readJarClassBytes(final JarFile jf, final String binaryName) throws Exception {
+        final String entryName = binaryName.replace('.', '/') + ".class";
+        final JarEntry entry = jf.getJarEntry(entryName);
+        assertTrue(entry != null, "Missing jar entry: " + entryName);
+        try (InputStream is = jf.getInputStream(entry)) {
+            return is.readAllBytes();
+        }
+    }
+
+    private static byte[] generateSplitBrainContainerClass(final String binaryName) {
+        final String internal = binaryName.replace('.', '/');
+        final ClassWriter cw = new ClassWriter(ClassWriter.COMPUTE_FRAMES | ClassWriter.COMPUTE_MAXS);
+        cw.visit(
+            Opcodes.V21,
+            Opcodes.ACC_PUBLIC | Opcodes.ACC_FINAL | Opcodes.ACC_SUPER,
+            internal,
+            null,
+            "ae2/container/me/patternencode/ContainerPatternEncodingTerm",
+            new String[] { "com/formlessDragon/ae2gtaddon/integration/hei/ProcessingPatternCircuitImportMode" }
+        );
+        MethodVisitor mv = cw.visitMethod(Opcodes.ACC_PUBLIC, "ae2gtaddon$ignoreCircuit", "()Z", null, null);
+        mv.visitCode();
+        mv.visitInsn(Opcodes.ICONST_0);
+        mv.visitInsn(Opcodes.IRETURN);
+        mv.visitMaxs(0, 0);
+        mv.visitEnd();
+
+        mv = cw.visitMethod(Opcodes.ACC_PUBLIC, "ae2gtaddon$setIgnoreCircuit", "(Z)V", null, null);
+        mv.visitCode();
+        mv.visitInsn(Opcodes.RETURN);
+        mv.visitMaxs(0, 0);
+        mv.visitEnd();
+
+        cw.visitEnd();
+        return cw.toByteArray();
+    }
+
+    private static final class InMemoryClassLoader extends ClassLoader {
+        private final Map<String, byte[]> classes;
+
+        private InMemoryClassLoader(final ClassLoader parent, final Map<String, byte[]> classes) {
+            super(parent);
+            this.classes = classes;
+        }
+
+        @Override
+        protected Class<?> loadClass(final String name, final boolean resolve) throws ClassNotFoundException {
+            final byte[] bytes = this.classes.get(name);
+            if (bytes != null) {
+                Class<?> c = findLoadedClass(name);
+                if (c == null) {
+                    c = defineClass(name, bytes, 0, bytes.length);
+                }
+                if (resolve) {
+                    resolveClass(c);
+                }
+                return c;
+            }
+            return super.loadClass(name, resolve);
+        }
     }
 
     private static final class MissingITooltipFlagClassLoader extends ClassLoader {

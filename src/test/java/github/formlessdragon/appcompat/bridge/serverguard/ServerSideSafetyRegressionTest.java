@@ -31,6 +31,7 @@ import net.minecraft.util.text.TextComponentString;
 import net.minecraft.world.World;
 import net.minecraft.world.storage.WorldInfo;
 import net.minecraftforge.fml.common.thread.SidedThreadGroups;
+import net.minecraftforge.fml.relauncher.Side;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
@@ -704,6 +705,33 @@ class ServerSideSafetyRegressionTest {
         // On physical client: never blocked by server guard.
         ServerSideSafetyGate.setPhysicalClientOverrideForTesting(() -> true);
         assertFalse(ServerSideSafetyRuntime.shouldBlockAe2GtAddonMixin(panelTarget, panelMixin));
+    }
+
+    @Test
+    void physicalClientCheckFallsBackToLaunchHandlerWhenFmlCommonHandlerNotInitialized() {
+        // Primary FMLCommonHandler initialized.
+        assertTrue(ServerSideSafetyGate.resolvePhysicalClientSide(() -> Side.CLIENT, () -> Side.SERVER));
+        assertFalse(ServerSideSafetyGate.resolvePhysicalClientSide(() -> Side.SERVER, () -> Side.CLIENT));
+
+        // Early bootstrap: FMLCommonHandler.instance().getSide() throws NPE -> falls back to FMLLaunchHandler.side().
+        assertTrue(ServerSideSafetyGate.resolvePhysicalClientSide(
+            () -> { throw new NullPointerException("sidedDelegate not bound yet"); },
+            () -> Side.CLIENT
+        ));
+        assertFalse(ServerSideSafetyGate.resolvePhysicalClientSide(
+            () -> { throw new NullPointerException("sidedDelegate not bound yet"); },
+            () -> Side.SERVER
+        ));
+
+        // Null primary falls back cleanly.
+        assertTrue(ServerSideSafetyGate.resolvePhysicalClientSide(() -> null, () -> Side.CLIENT));
+        assertFalse(ServerSideSafetyGate.resolvePhysicalClientSide(() -> null, () -> null));
+
+        // Both throw -> safe false.
+        assertFalse(ServerSideSafetyGate.resolvePhysicalClientSide(
+            () -> { throw new NullPointerException("no delegate"); },
+            () -> { throw new NullPointerException("no launch handler"); }
+        ));
     }
 
     // -------------------------------------------------------------------------

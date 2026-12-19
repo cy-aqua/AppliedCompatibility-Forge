@@ -2,10 +2,13 @@ package github.formlessdragon.appcompat.bridge.serverguard;
 
 import net.minecraftforge.fml.common.FMLCommonHandler;
 import net.minecraftforge.fml.common.Loader;
+import net.minecraftforge.fml.relauncher.FMLLaunchHandler;
+import net.minecraftforge.fml.relauncher.Side;
 
 import javax.annotation.Nullable;
 import java.util.function.BooleanSupplier;
 import java.util.function.Predicate;
+import java.util.function.Supplier;
 
 /**
  * Dual-side mod and environment gate for dedicated-server safety guards (item:152).
@@ -70,8 +73,25 @@ public final class ServerSideSafetyGate {
                 return false;
             }
         }
+        return resolvePhysicalClientSide(
+            () -> FMLCommonHandler.instance().getSide(),
+            FMLLaunchHandler::side
+        );
+    }
+
+    static boolean resolvePhysicalClientSide(final Supplier<Side> fmlSideSupplier,
+                                             final Supplier<Side> launchHandlerSideSupplier) {
         try {
-            return FMLCommonHandler.instance().getSide().isClient();
+            final Side side = fmlSideSupplier.get();
+            if (side != null) {
+                return side.isClient();
+            }
+        } catch (final Throwable ignored) {
+            // FMLCommonHandler.sidedDelegate may not be initialized yet during early bootstrap.
+        }
+        try {
+            final Side launchSide = launchHandlerSideSupplier.get();
+            return launchSide != null && launchSide.isClient();
         } catch (final Throwable ignored) {
             return false;
         }
