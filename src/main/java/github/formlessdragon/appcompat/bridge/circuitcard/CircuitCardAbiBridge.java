@@ -1,7 +1,5 @@
 package github.formlessdragon.appcompat.bridge.circuitcard;
 
-import ae2.api.client.PatternRecipeTransferEvent;
-import ae2.api.client.PatternRecipeTransferSlot;
 import ae2.api.crafting.IPatternDetails;
 import ae2.api.inventories.InternalInventory;
 import ae2.api.stacks.AEKey;
@@ -9,7 +7,6 @@ import ae2.api.stacks.GenericStack;
 import ae2.api.stacks.KeyCounter;
 import ae2.container.implementations.PatternModifierPanel;
 import ae2.container.me.patternencode.ProviderSelectionSession;
-import ae2.parts.encoding.EncodingMode;
 import github.formlessdragon.appcompat.AppliedCompatibility;
 import it.unimi.dsi.fastutil.shorts.ShortSet;
 import net.minecraft.item.ItemStack;
@@ -17,8 +14,6 @@ import org.jetbrains.annotations.Nullable;
 
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
-import java.util.Iterator;
-import java.util.List;
 import java.util.Objects;
 
 /**
@@ -327,54 +322,6 @@ public final class CircuitCardAbiBridge {
             multiplier = Math.min(multiplier, provided[0] / perCraft);
         }
         return multiplier == Long.MAX_VALUE ? 1L : multiplier;
-    }
-
-    /**
-     * Enforces the persisted client circuit toggle during standard
-     * {@code ContainerPatternEncodingTerm} / {@code ContainerPEATerm} HEI processing transfers.
-     * <p>
-     * Uses {@link CircuitEncodingPreferenceStore#isIgnoreCircuit()} directly so filtering works
-     * identically when {@code ae2gtaddon.mixins.json} did not load, when it loaded completely
-     * (idempotent with {@code ae2gtaddon}'s own filter because {@link CircuitCardUiHelper} keeps
-     * the preference store synced on every click), and in any split-brain state where
-     * {@code MixinContainerPatternEncodingTerm} applied without {@code MixinProcessingEncodingPanel}.
-     */
-    public static void filterStandardTerminalHeiTransferIfNeeded(@Nullable final PatternRecipeTransferEvent event) {
-        if (event == null || event.getMode() != EncodingMode.PROCESSING) {
-            return;
-        }
-        if (!CircuitEncodingPreferenceStore.isIgnoreCircuit()) {
-            return;
-        }
-        final List<PatternRecipeTransferSlot> slots = event.getInputSlots();
-        if (slots == null || slots.isEmpty()) {
-            return;
-        }
-        for (int i = 0; i < slots.size(); i++) {
-            dropCircuitFromTransferSlot(slots.get(i));
-        }
-    }
-
-    public static void dropCircuitFromTransferSlot(@Nullable final PatternRecipeTransferSlot slot) {
-        if (slot == null) {
-            return;
-        }
-        final GenericStack stack = slot.getStack();
-        if (stack != null && CircuitCardRuntimeGuard.isIntegratedCircuitKey(stack.what())) {
-            slot.clear();
-            return;
-        }
-        final List<AEKey> candidates = slot.getCandidates();
-        if (candidates == null || candidates.isEmpty()) {
-            return;
-        }
-        final Iterator<AEKey> it = candidates.iterator();
-        while (it.hasNext()) {
-            final AEKey candidate = it.next();
-            if (candidate != null && CircuitCardRuntimeGuard.isIntegratedCircuitKey(candidate)) {
-                it.remove();
-            }
-        }
     }
 
     private static void ensureExtendedContainerReflection(final Class<?> containerClass) {

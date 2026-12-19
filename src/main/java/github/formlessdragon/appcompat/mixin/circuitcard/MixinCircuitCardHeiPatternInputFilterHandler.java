@@ -1,7 +1,7 @@
 package github.formlessdragon.appcompat.mixin.circuitcard;
 
 import ae2.api.client.PatternRecipeTransferEvent;
-import github.formlessdragon.appcompat.bridge.circuitcard.CircuitCardAbiBridge;
+import github.formlessdragon.appcompat.bridge.circuitcard.client.CircuitCardHeiTransferClientBridge;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Pseudo;
 import org.spongepowered.asm.mixin.injection.At;
@@ -30,6 +30,6 @@ public abstract class MixinCircuitCardHeiPatternInputFilterHandler {
     )
     private void appcompat$applyStandardTerminalCircuitToggle(final PatternRecipeTransferEvent event,
                                                               final CallbackInfo ci) {
-        CircuitCardAbiBridge.filterStandardTerminalHeiTransferIfNeeded(event);
+        CircuitCardHeiTransferClientBridge.filterStandardTerminalHeiTransferIfNeeded(event);
     }
 }

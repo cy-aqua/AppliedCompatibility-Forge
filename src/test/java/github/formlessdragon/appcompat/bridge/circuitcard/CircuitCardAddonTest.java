@@ -21,6 +21,7 @@ import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import github.formlessdragon.appcompat.AppCompatCircuitCardMixinLoader;
 import github.formlessdragon.appcompat.AppCompatMixinDecisions;
+import github.formlessdragon.appcompat.bridge.circuitcard.client.CircuitCardHeiTransferClientBridge;
 import github.formlessdragon.appcompat.mixin.circuitcard.CircuitCardMixinPlugin;
 import gregtech.api.capability.impl.GhostCircuitItemStackHandler;
 import net.minecraft.item.ItemStack;
@@ -1198,7 +1199,7 @@ class CircuitCardAddonTest {
                     hook.add(new VarInsnNode(Opcodes.ALOAD, 1));
                     hook.add(new MethodInsnNode(
                         Opcodes.INVOKESTATIC,
-                        "github/formlessdragon/appcompat/bridge/circuitcard/CircuitCardAbiBridge",
+                        "github/formlessdragon/appcompat/bridge/circuitcard/client/CircuitCardHeiTransferClientBridge",
                         "filterStandardTerminalHeiTransferIfNeeded",
                         "(Lae2/api/client/PatternRecipeTransferEvent;)V",
                         false
@@ -1320,18 +1321,128 @@ class CircuitCardAddonTest {
                 standardContainer, EncodingMode.PROCESSING, "gregtech:assembler", "Assembler",
                 null, List.of(circuitSlot), List.of()
             );
-            CircuitCardAbiBridge.filterStandardTerminalHeiTransferIfNeeded(event);
+            CircuitCardHeiTransferClientBridge.filterStandardTerminalHeiTransferIfNeeded(event);
             assertTrue(circuitSlot.isEmpty());
         }
     }
 
-    private static ClassNode readOwnClassNode(final String resourcePath) throws Exception {
+    @Test
+    void circuitCardAbiBridgeHasZeroClientDescriptorsAndMixinTargetsClientHelper() throws Exception {
+        final String[] forbiddenClientRefs = new String[] {
+            "ae2/api/client/PatternRecipeTransferEvent",
+            "ae2/api/client/PatternRecipeTransferSlot",
+            "ae2/api/client/",
+            "ae2/client/",
+            "net/minecraft/client/",
+            "org/lwjgl/"
+        };
+        final String[] commonBridgeResources = new String[] {
+            "github/formlessdragon/appcompat/bridge/circuitcard/CircuitCardAbiBridge.class",
+            "github/formlessdragon/appcompat/bridge/circuitcard/CircuitCardAbiBridge$ExtendedHostAccess.class"
+        };
+        for (int r = 0; r < commonBridgeResources.length; r++) {
+            final String resource = commonBridgeResources[r];
+            final byte[] rawBytes = readOwnClassBytes(resource);
+            final String rawLatin1 = new String(rawBytes, StandardCharsets.ISO_8859_1);
+            for (int f = 0; f < forbiddenClientRefs.length; f++) {
+                final String forbidden = forbiddenClientRefs[f];
+                assertFalse(
+                    rawLatin1.contains(forbidden),
+                    resource + " must not reference client type/descriptor: " + forbidden
+                );
+            }
+            final ClassNode cn = new ClassNode(Opcodes.ASM9);
+            new ClassReader(rawBytes).accept(cn, 0);
+            for (int m = 0; m < cn.methods.size(); m++) {
+                final MethodNode mn = cn.methods.get(m);
+                for (int f = 0; f < forbiddenClientRefs.length; f++) {
+                    final String forbidden = forbiddenClientRefs[f];
+                    assertFalse(
+                        mn.desc != null && mn.desc.contains(forbidden),
+                        resource + "#" + mn.name + " descriptor must not reference " + forbidden
+                    );
+                    assertFalse(
+                        mn.signature != null && mn.signature.contains(forbidden),
+                        resource + "#" + mn.name + " signature must not reference " + forbidden
+                    );
+                }
+                for (AbstractInsnNode insn = mn.instructions.getFirst(); insn != null; insn = insn.getNext()) {
+                    if (insn instanceof MethodInsnNode min) {
+                        for (int f = 0; f < forbiddenClientRefs.length; f++) {
+                            final String forbidden = forbiddenClientRefs[f];
+                            assertFalse(
+                                min.owner.contains(forbidden) || min.desc.contains(forbidden),
+                                resource + "#" + mn.name + " invokes client reference: " + min.owner + "." + min.name + min.desc
+                            );
+                        }
+                    }
+                }
+            }
+        }
+
+        // Verify client-only MixinCircuitCardHeiPatternInputFilterHandler calls CircuitCardHeiTransferClientBridge.
+        final ClassNode mixinNode = readOwnClassNode(
+            "github/formlessdragon/appcompat/mixin/circuitcard/MixinCircuitCardHeiPatternInputFilterHandler.class"
+        );
+        boolean invokesClientHelper = false;
+        boolean invokesCommonBridge = false;
+        for (int i = 0; i < mixinNode.methods.size(); i++) {
+            final MethodNode mn = mixinNode.methods.get(i);
+            if (!"appcompat$applyStandardTerminalCircuitToggle".equals(mn.name)) {
+                continue;
+            }
+            for (AbstractInsnNode insn = mn.instructions.getFirst(); insn != null; insn = insn.getNext()) {
+                if (insn instanceof MethodInsnNode min) {
+                    if ("github/formlessdragon/appcompat/bridge/circuitcard/client/CircuitCardHeiTransferClientBridge".equals(min.owner)
+                        && "filterStandardTerminalHeiTransferIfNeeded".equals(min.name)
+                        && "(Lae2/api/client/PatternRecipeTransferEvent;)V".equals(min.desc)) {
+                        invokesClientHelper = true;
+                    }
+                    if ("github/formlessdragon/appcompat/bridge/circuitcard/CircuitCardAbiBridge".equals(min.owner)) {
+                        invokesCommonBridge = true;
+                    }
+                }
+            }
+        }
+        assertTrue(
+            invokesClientHelper,
+            "MixinCircuitCardHeiPatternInputFilterHandler must call CircuitCardHeiTransferClientBridge.filterStandardTerminalHeiTransferIfNeeded"
+        );
+        assertFalse(
+            invokesCommonBridge,
+            "MixinCircuitCardHeiPatternInputFilterHandler must not call common CircuitCardAbiBridge"
+        );
+
+        // Verify CircuitCardHeiTransferClientBridge is explicitly @SideOnly(Side.CLIENT).
+        final ClassNode clientBridgeNode = readOwnClassNode(
+            "github/formlessdragon/appcompat/bridge/circuitcard/client/CircuitCardHeiTransferClientBridge.class"
+        );
+        boolean hasSideOnlyClient = false;
+        if (clientBridgeNode.visibleAnnotations != null) {
+            for (int i = 0; i < clientBridgeNode.visibleAnnotations.size(); i++) {
+                final AnnotationNode ann = clientBridgeNode.visibleAnnotations.get(i);
+                if ("Lnet/minecraftforge/fml/relauncher/SideOnly;".equals(ann.desc)) {
+                    final Object val = getAnnotationValue(ann, "value");
+                    if (val instanceof String[] enumVal && enumVal.length == 2 && "CLIENT".equals(enumVal[1])) {
+                        hasSideOnlyClient = true;
+                    }
+                }
+            }
+        }
+        assertTrue(hasSideOnlyClient, "CircuitCardHeiTransferClientBridge must be annotated @SideOnly(Side.CLIENT)");
+    }
+
+    private static byte[] readOwnClassBytes(final String resourcePath) throws Exception {
         try (InputStream is = CircuitCardAddonTest.class.getClassLoader().getResourceAsStream(resourcePath)) {
             assertTrue(is != null, "Missing class resource: " + resourcePath);
-            final ClassNode cn = new ClassNode(Opcodes.ASM9);
-            new ClassReader(is.readAllBytes()).accept(cn, 0);
-            return cn;
+            return is.readAllBytes();
         }
+    }
+
+    private static ClassNode readOwnClassNode(final String resourcePath) throws Exception {
+        final ClassNode cn = new ClassNode(Opcodes.ASM9);
+        new ClassReader(readOwnClassBytes(resourcePath)).accept(cn, 0);
+        return cn;
     }
 
     private static Object getAnnotationValue(final AnnotationNode ann, final String key) {
