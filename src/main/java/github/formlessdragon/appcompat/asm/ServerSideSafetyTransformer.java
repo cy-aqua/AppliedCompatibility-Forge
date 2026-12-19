@@ -26,11 +26,16 @@ import org.jetbrains.annotations.Nullable;
  */
 public final class ServerSideSafetyTransformer implements IClassTransformer {
 
+    static final String SELF_PACKAGE_PREFIX = "github.formlessdragon.appcompat.";
+
     @Override
     public byte[] transform(@Nullable final String name,
                             @Nullable final String transformedName,
                             @Nullable final byte[] basicClass) {
         final String className = transformedName != null ? transformedName : name;
+        if (className == null || className.startsWith(SELF_PACKAGE_PREFIX)) {
+            return basicClass;
+        }
         if (!ServerSideSafetyPatcher.isTargetClass(className)) {
             return basicClass;
         }

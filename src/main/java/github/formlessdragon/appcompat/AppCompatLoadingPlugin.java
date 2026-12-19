@@ -18,6 +18,11 @@ import java.util.Map;
  * loader (config is registered before mod construction), see AppCompatLateMixinLoader for the
  * late pass.
  */
+@IFMLLoadingPlugin.TransformerExclusions({
+    "github.formlessdragon.appcompat.asm.",
+    "github.formlessdragon.appcompat.bridge.serverguard.ServerSideSafetyPatcher",
+    "github.formlessdragon.appcompat.bridge.serverguard.ServerSideSafetyGate"
+})
 public class AppCompatLoadingPlugin implements IFMLLoadingPlugin, IEarlyMixinLoader {
 
     static final String MIXIN_CONFIG = "appcompat.mixin.json";

@@ -740,6 +740,7 @@ sourceSets {
     serverGuardRegression {
         java.srcDir 'src/test/java'
         java.include 'github/formlessdragon/appcompat/bridge/serverguard/ServerSideSafetyRegressionTest.java'
+        java.include 'github/formlessdragon/appcompat/asm/ServerSideSafetyTransformerBootstrapTest.java'
         compileClasspath += sourceSets.main.output + sourceSets.main.compileClasspath + configurations.testCompileClasspath
         runtimeClasspath += output + sourceSets.main.output + sourceSets.main.compileClasspath + configurations.testRuntimeClasspath
     }
