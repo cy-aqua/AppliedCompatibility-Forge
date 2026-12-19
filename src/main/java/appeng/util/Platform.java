@@ -11,15 +11,16 @@ import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.tileentity.TileEntity;
 import net.minecraft.util.math.BlockPos;
 import net.minecraft.world.World;
+import net.minecraftforge.fml.common.FMLCommonHandler;
 
 public class Platform {
 
     public static boolean isClient() {
-        return false;
+        return FMLCommonHandler.instance().getEffectiveSide().isClient();
     }
 
     public static boolean isServer() {
-        return false;
+        return FMLCommonHandler.instance().getEffectiveSide().isServer();
     }
 
     public static void notifyBlocksOfNeighbors(final World world, final BlockPos pos) {

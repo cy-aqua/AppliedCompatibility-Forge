@@ -737,6 +737,12 @@ sourceSets {
         compileClasspath += sourceSets.main.output + sourceSets.main.compileClasspath + configurations.testCompileClasspath
         runtimeClasspath += output + sourceSets.main.output + sourceSets.main.compileClasspath + configurations.testRuntimeClasspath
     }
+    serverGuardRegression {
+        java.srcDir 'src/test/java'
+        java.include 'github/formlessdragon/appcompat/bridge/serverguard/ServerSideSafetyRegressionTest.java'
+        compileClasspath += sourceSets.main.output + sourceSets.main.compileClasspath + configurations.testCompileClasspath
+        runtimeClasspath += output + sourceSets.main.output + sourceSets.main.compileClasspath + configurations.testRuntimeClasspath
+    }
 }
 def verifyFluidRegressionSources = tasks.register('verifyFluidRegressionSources') {
     dependsOn(generateTagsSource)
@@ -779,6 +785,7 @@ tasks.named('compileGtToolTransferRegressionJava').configure { dependsOn(syncDev
 tasks.named('compileCraftingStationRegressionJava').configure { dependsOn(syncDevResourcesToClasses, syncDevClassesToResources) }
 tasks.named('compileModCompatRegressionJava').configure { dependsOn(syncDevResourcesToClasses, syncDevClassesToResources) }
 tasks.named('compileGtCircuitRegressionJava').configure { dependsOn(syncDevResourcesToClasses, syncDevClassesToResources) }
+tasks.named('compileServerGuardRegressionJava').configure { dependsOn(syncDevResourcesToClasses, syncDevClassesToResources) }
 
 tasks.register('patternRegressionTest', Test) {
     group = 'verification'
@@ -913,6 +920,17 @@ tasks.register('gtCircuitRegressionTest', Test) {
     testLogging { exceptionFormat = 'full' }
 }
 
+tasks.register('serverGuardRegressionTest', Test) {
+    group = 'verification'
+    description = 'Runs the isolated dedicated-server safety regression and bytecode guard suite (item:152).'
+    dependsOn tasks.named('serverGuardRegressionClasses'), verifyNoJavaStreams
+    testClassesDirs = sourceSets.serverGuardRegression.output.classesDirs
+    classpath = sourceSets.serverGuardRegression.runtimeClasspath
+    useJUnitPlatform()
+    javaLauncher.set(javaToolchains.launcherFor { languageVersion = JavaLanguageVersion.of(25) })
+    testLogging { exceptionFormat = 'full' }
+}
+
 // Inspect the production reobfuscated archive, never only the named development classes.
 tasks.register('verifyProductionBootstrap') {
     group = 'verification'
@@ -965,7 +983,8 @@ tasks.register('verifyProductionBootstrap') {
                         'github.formlessdragon.appcompat.AppCompatGtToolTransferMixinLoader',
                         'github.formlessdragon.appcompat.AppCompatCraftingStationMixinLoader',
                         'github.formlessdragon.appcompat.AppCompatModCompatMixinLoader',
-                        'github.formlessdragon.appcompat.AppCompatGtCircuitMixinLoader'
+                        'github.formlessdragon.appcompat.AppCompatGtCircuitMixinLoader',
+                        'github.formlessdragon.appcompat.AppCompatServerGuardMixinLoader'
                     ].each { lateLoaderEntry ->
                         assert zip.getEntry(lateLoaderEntry.replace('.', '/') + '.class') != null :
                             'Production jar lost late mixin loader ' + lateLoaderEntry
@@ -998,6 +1017,18 @@ tasks.register('verifyProductionBootstrap') {
                             'Production jar must not bundle FunctionalStorageLegacy classes: ' + entryName
                         assert !entryName.startsWith('com/formlesslab/ae2additions/') :
                             'Production jar must not bundle AE2Additions classes: ' + entryName
+                        assert !entryName.startsWith('com/supermartijn642/') :
+                            'Production jar must not bundle SuperMartijn642CoreLib classes: ' + entryName
+                        assert !entryName.startsWith('fi/dy/masa/') :
+                            'Production jar must not bundle EnderUtilities/JED classes: ' + entryName
+                        assert !entryName.startsWith('betterquesting/') :
+                            'Production jar must not bundle BetterQuesting classes: ' + entryName
+                        assert !entryName.startsWith('mod/acgaming/') :
+                            'Production jar must not bundle UniversalTweaks classes: ' + entryName
+                        assert !entryName.startsWith('mcjty/theoneprobe/') :
+                            'Production jar must not bundle TheOneProbe classes: ' + entryName
+                        assert !entryName.startsWith('com/formlessDragon/ae2gtaddon/') :
+                            'Production jar must not bundle ae2gtaddon classes: ' + entryName
                     }
                 } finally { loader.close() }
             }

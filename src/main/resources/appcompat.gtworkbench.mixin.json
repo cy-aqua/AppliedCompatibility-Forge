@@ -13,10 +13,11 @@
     "MixinCraftingOutputMS",
     "MixinCraftingInputSlot",
     "MixinCraftingInputSlotSH",
-    "MixinRecipeMemorySlot",
     "MixinItemHandlerList"
   ],
-  "client": [],
+  "client": [
+    "MixinRecipeMemorySlot"
+  ],
   "server": [],
   "setSourceFile": true
 }

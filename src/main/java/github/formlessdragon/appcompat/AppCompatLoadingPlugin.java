@@ -29,6 +29,8 @@ public class AppCompatLoadingPlugin implements IFMLLoadingPlugin, IEarlyMixinLoa
         "github.formlessdragon.appcompat.asm.ObjectHolderAnnotationTransformer";
     static final String LEGACY_TINY_TNT_TRANSFORMER =
         "github.formlessdragon.appcompat.asm.LegacyTinyTntTransformer";
+    static final String SERVER_SIDE_SAFETY_TRANSFORMER =
+        "github.formlessdragon.appcompat.asm.ServerSideSafetyTransformer";
 
     @Override
     public List<String> getMixinConfigs() {
@@ -40,7 +42,8 @@ public class AppCompatLoadingPlugin implements IFMLLoadingPlugin, IEarlyMixinLoa
         return new String[] {
             YMA_CLASS_VERSION_TRANSFORMER,
             OBJECT_HOLDER_ANNOTATION_TRANSFORMER,
-            LEGACY_TINY_TNT_TRANSFORMER
+            LEGACY_TINY_TNT_TRANSFORMER,
+            SERVER_SIDE_SAFETY_TRANSFORMER
         };
     }
 

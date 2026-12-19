@@ -9,7 +9,9 @@
   "mixins": [
     "mc.MixinCraftingHelper",
     "mc.MixinGameRegistry",
-    "mc.MixinEncodedPatternItem"
+    "mc.MixinEncodedPatternItem",
+    "mc.MixinEntityVelocityGuard",
+    "mc.MixinCommandTimeGuard"
   ],
   "client": [
     "mc.MixinMinecraftRunTickKeyboard",

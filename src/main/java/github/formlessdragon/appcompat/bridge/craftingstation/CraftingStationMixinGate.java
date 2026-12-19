@@ -24,6 +24,8 @@ public final class CraftingStationMixinGate {
 
     public static final String CS_SCREEN_MIXIN_CLASS =
         "github.formlessdragon.appcompat.mixin.craftingstation.MixinCraftingStationScreen";
+    public static final String GT_RECIPE_MEMORY_SLOT_MIXIN_CLASS =
+        "github.formlessdragon.appcompat.mixin.gtworkbench.MixinRecipeMemorySlot";
 
     private static volatile Predicate<String> modLoadedPredicateOverride;
     private static volatile BooleanSupplier clientSideSupplierOverride;
@@ -107,6 +109,9 @@ public final class CraftingStationMixinGate {
     public static boolean shouldApplyGtWorkbenchMixin(final String targetClassName, final String mixinClassName) {
         if (mixinClassName == null || !mixinClassName.startsWith("github.formlessdragon.appcompat.mixin.gtworkbench.")) {
             return false;
+        }
+        if (GT_RECIPE_MEMORY_SLOT_MIXIN_CLASS.equals(mixinClassName)) {
+            return isClientSide() && shouldQueueGregTechConfig();
         }
         return shouldQueueGregTechConfig();
     }

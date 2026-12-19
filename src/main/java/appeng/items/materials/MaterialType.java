@@ -23,6 +23,8 @@ import net.minecraft.client.renderer.block.model.ModelResourceLocation;
 import net.minecraft.item.Item;
 import net.minecraft.item.ItemStack;
 import net.minecraft.util.ResourceLocation;
+import net.minecraftforge.fml.relauncher.Side;
+import net.minecraftforge.fml.relauncher.SideOnly;
 
 public enum MaterialType {
     INVALID_TYPE(-1, "material_invalid_type"),
@@ -113,7 +115,9 @@ public enum MaterialType {
 
     private static final String LEGACY_MATERIAL_ITEM = "appliedenergistics2:material";
 
-    private final ModelResourceLocation model;
+    private final String modelName;
+    @SideOnly(Side.CLIENT)
+    private ModelResourceLocation model;
     private final int damageValue;
     private final String oreName;
 
@@ -123,9 +127,8 @@ public enum MaterialType {
 
     MaterialType(final int metaValue, final String modelName, final String oreName) {
         this.damageValue = metaValue;
+        this.modelName = modelName;
         this.oreName = oreName;
-        this.model = new ModelResourceLocation(
-            new ResourceLocation("appliedenergistics2", modelName), "inventory");
     }
 
     public ItemStack stack(final int size) {
@@ -150,7 +153,12 @@ public enum MaterialType {
         return this.stack(1).getItem();
     }
 
+    @SideOnly(Side.CLIENT)
     public ModelResourceLocation getModel() {
+        if (this.model == null) {
+            this.model = new ModelResourceLocation(
+                new ResourceLocation("appliedenergistics2", this.modelName), "inventory");
+        }
         return this.model;
     }
 }

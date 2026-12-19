@@ -1,5 +1,7 @@
 package github.formlessdragon.appcompat;
 
+import github.formlessdragon.appcompat.bridge.serverguard.ServerSideSafetyGate;
+import github.formlessdragon.appcompat.bridge.serverguard.ServerSideSafetyPatcher;
 import net.minecraftforge.common.config.Config;
 import net.minecraftforge.common.config.ConfigManager;
 import org.objectweb.asm.tree.ClassNode;
@@ -29,8 +31,14 @@ public class MixinConfigPlugin implements IMixinConfigPlugin {
     @Override
     public boolean shouldApplyMixin(final String targetClassName, final String mixinClassName) {
         String mixinName = mixinClassName;
-        if (mixinName.startsWith(MIXIN_ROOT)) {
+        if (mixinName != null && mixinName.startsWith(MIXIN_ROOT)) {
             mixinName = mixinName.substring(MIXIN_ROOT.length());
+        }
+        if (ServerSideSafetyGate.EARLY_ENTITY_VELOCITY_MIXIN.equals(mixinName)) {
+            return ServerSideSafetyGate.shouldApplyEntityVelocityGuard();
+        }
+        if (ServerSideSafetyGate.EARLY_COMMAND_TIME_MIXIN.equals(mixinName)) {
+            return ServerSideSafetyGate.shouldApplyCommandTimeGuard();
         }
 
         return AppCompatMixinDecisions.shouldApply(mixinName);
@@ -53,6 +61,17 @@ public class MixinConfigPlugin implements IMixinConfigPlugin {
 
     @Override
     public void postApply(final String targetClassName, final ClassNode targetClass, final String mixinClassName, final IMixinInfo mixinInfo) {
-
+        if (mixinClassName == null) {
+            return;
+        }
+        String mixinName = mixinClassName;
+        if (mixinName.startsWith(MIXIN_ROOT)) {
+            mixinName = mixinName.substring(MIXIN_ROOT.length());
+        }
+        if (ServerSideSafetyGate.EARLY_ENTITY_VELOCITY_MIXIN.equals(mixinName)) {
+            ServerSideSafetyPatcher.patchEntityVelocityClassNode(targetClass);
+        } else if (ServerSideSafetyGate.EARLY_COMMAND_TIME_MIXIN.equals(mixinName)) {
+            ServerSideSafetyPatcher.patchCommandTimeClassNode(targetClass);
+        }
     }
 }

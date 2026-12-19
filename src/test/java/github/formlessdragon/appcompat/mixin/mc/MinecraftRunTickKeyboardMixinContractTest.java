@@ -65,7 +65,7 @@ class MinecraftRunTickKeyboardMixinContractTest {
         assertEquals("appcompat.refmap.json", root.get("refmap").getAsString());
 
         final JsonArray mixins = root.getAsJsonArray("mixins");
-        assertEquals(3, mixins.size());
+        assertEquals(5, mixins.size());
         final List<String> mixinNames = new ArrayList<>();
         for (int i = 0; i < mixins.size(); i++) {
             mixinNames.add(mixins.get(i).getAsString());
@@ -73,6 +73,8 @@ class MinecraftRunTickKeyboardMixinContractTest {
         assertTrue(mixinNames.contains("mc.MixinCraftingHelper"));
         assertTrue(mixinNames.contains("mc.MixinGameRegistry"));
         assertTrue(mixinNames.contains("mc.MixinEncodedPatternItem"));
+        assertTrue(mixinNames.contains("mc.MixinEntityVelocityGuard"));
+        assertTrue(mixinNames.contains("mc.MixinCommandTimeGuard"));
         for (final String mixinName : mixinNames) {
             assertFalse(mixinName.startsWith("enderioae."),
                 "EnderIO mixins must live in the late config, not the early appcompat.mixin.json");

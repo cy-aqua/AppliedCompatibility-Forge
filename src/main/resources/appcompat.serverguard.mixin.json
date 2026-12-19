@@ -1,0 +1,13 @@
+{
+  "required": false,
+  "minVersion": "0.8",
+  "package": "github.formlessdragon.appcompat.mixin.serverguard",
+  "plugin": "github.formlessdragon.appcompat.mixin.serverguard.ServerGuardMixinPlugin",
+  "compatibilityLevel": "JAVA_21",
+  "mixins": [
+    "MixinCommandJedTimeGuard"
+  ],
+  "client": [],
+  "server": [],
+  "setSourceFile": true
+}

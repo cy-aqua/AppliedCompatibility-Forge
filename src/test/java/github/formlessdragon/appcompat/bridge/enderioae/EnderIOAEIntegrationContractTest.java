@@ -87,7 +87,7 @@ class EnderIOAEIntegrationContractTest {
         assertEquals("github.formlessdragon.appcompat.mixins", earlyRoot.get("package").getAsString());
         assertEquals("github.formlessdragon.appcompat.MixinConfigPlugin", earlyRoot.get("plugin").getAsString());
         final JsonArray earlyMixins = earlyRoot.getAsJsonArray("mixins");
-        assertEquals(3, earlyMixins.size());
+        assertEquals(5, earlyMixins.size());
         for (int i = 0; i < earlyMixins.size(); i++) {
             assertFalse(earlyMixins.get(i).getAsString().startsWith("enderioae."),
                 "EnderIO mixins must not be in the early config");

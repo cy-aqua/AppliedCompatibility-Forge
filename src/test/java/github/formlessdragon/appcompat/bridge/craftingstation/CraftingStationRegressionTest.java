@@ -894,10 +894,13 @@ class CraftingStationRegressionTest {
             }
         }
 
-        // 3. Verify mixin JSON configs declare all expected mixins cleanly (and client screen is only in "client").
+        // 3. Verify mixin JSON configs declare all expected mixins cleanly (and client mixins are only in "client").
         final JsonObject gtJson = readJsonResource(CraftingStationMixinGate.GT_WORKBENCH_MIXIN_CONFIG);
         assertFalse(gtJson.get("required").getAsBoolean());
-        assertEquals(10, gtJson.getAsJsonArray("mixins").size());
+        assertEquals(9, gtJson.getAsJsonArray("mixins").size());
+        final JsonArray gtClient = gtJson.getAsJsonArray("client");
+        assertEquals(1, gtClient.size());
+        assertEquals("MixinRecipeMemorySlot", gtClient.get(0).getAsString());
 
         final JsonObject csJson = readJsonResource(CraftingStationMixinGate.CRAFTING_STATION_MIXIN_CONFIG);
         assertFalse(csJson.get("required").getAsBoolean());
